@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
+import { SelectField } from './fields'
 
 // How a month's list is ordered: by when it happened, or by name.
 //
@@ -71,27 +72,21 @@ export function OrderPicker({
   // actually about.
   readonly dateLabel: string
 }): ReactElement {
+  // The app's own field, not a control of its own. It first shipped as a
+  // label on the left with two chips pushed to the right edge, which is a
+  // pattern this app does not use anywhere else and put the question and
+  // its answer at opposite ends of the screen. Per direct feedback: "esto
+  // debería ser un dropdown y el ordenar por no estar en la otra punta,
+  // seguí los patrones de usabilidad".
   return (
-    <div className="orderrow">
-      <span className="flabel">Ordenar por</span>
-      <div className="chips">
-        <button
-          className="chip-pick"
-          type="button"
-          aria-pressed={order === 'fecha'}
-          onClick={() => onChange('fecha')}
-        >
-          {dateLabel}
-        </button>
-        <button
-          className="chip-pick"
-          type="button"
-          aria-pressed={order === 'nombre'}
-          onClick={() => onChange('nombre')}
-        >
-          Nombre
-        </button>
-      </div>
-    </div>
+    <SelectField
+      label="Ordenar por"
+      value={order}
+      onChange={(next) => onChange(next === 'nombre' ? 'nombre' : 'fecha')}
+      options={[
+        { value: 'fecha', label: dateLabel },
+        { value: 'nombre', label: 'Nombre' },
+      ]}
+    />
   )
 }

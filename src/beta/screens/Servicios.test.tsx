@@ -417,6 +417,16 @@ describe('ordenar los servicios', () => {
       .getAllByRole('button', { name: /^Editar / })
       .map((node) => (node.getAttribute('aria-label') ?? '').slice('Editar '.length))
 
+  it('offers the date this list is about, and the name', async () => {
+    render(await house())
+
+    const field = await screen.findByLabelText('Ordenar por')
+    const labels = [...field.querySelectorAll('option')].map(
+      (option) => option.textContent,
+    )
+    expect(labels).toEqual(['Vencimiento', 'Nombre'])
+  })
+
   it('starts by vencimiento, so what falls due first is read first', async () => {
     render(await house())
 
@@ -429,7 +439,9 @@ describe('ordenar los servicios', () => {
     render(await house())
     await screen.findByRole('button', { name: 'Editar Luz' })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nombre' }))
+    fireEvent.change(screen.getByLabelText('Ordenar por'), {
+      target: { value: 'nombre' },
+    })
 
     expect(names()).toEqual(['Expensas', 'Luz'])
   })
@@ -438,8 +450,9 @@ describe('ordenar los servicios', () => {
     render(await house())
     await screen.findByRole('button', { name: 'Editar Luz' })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nombre' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Vencimiento' }))
+    const field = screen.getByLabelText('Ordenar por')
+    fireEvent.change(field, { target: { value: 'nombre' } })
+    fireEvent.change(field, { target: { value: 'fecha' } })
 
     expect(names()).toEqual(['Luz', 'Expensas'])
   })

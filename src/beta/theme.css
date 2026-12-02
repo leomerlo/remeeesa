@@ -4503,16 +4503,3 @@ a.card {
   color: var(--ink-2);
 }
 
-/* "Ordenar por" above a month's list */
-.orderrow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.orderrow .flabel {
-  margin: 0;
-}
-.orderrow .chips {
-  margin-left: auto;
-}
