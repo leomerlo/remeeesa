@@ -4,6 +4,7 @@ import {
   CalendarClock,
   Check,
   CreditCard,
+  Repeat,
   Search,
   TriangleAlert,
   X,
@@ -23,6 +24,7 @@ import { BillRow } from '../rows'
 import { formatAmount, monthName } from '../format'
 import type { BetaSession } from '../data'
 import { PagarSheet, ServicioSheet } from '../sheets/ServicioSheet'
+import { TraerSheet } from '../sheets/TraerSheet'
 import { LoadFailed, Title } from './Gastos'
 
 export function Servicios({
@@ -42,6 +44,7 @@ export function Servicios({
   // from here any more: a servicio is born in "anotar un gasto", with
   // "todos los meses" on, which is where the v1 puts it too.
   const [editing, setEditing] = useState<Pendiente | null>(null)
+  const [traer, setTraer] = useState(false)
   const [paying, setPaying] = useState<Pendiente | null>(null)
   // One box over both tabs: looking for the luz, you do not first want to
   // know whether you paid it with a card.
@@ -368,6 +371,12 @@ export function Servicios({
   // set the state and rendered nothing at all.
   const sheets = (
     <>
+      <TraerSheet
+        open={traer}
+        onClose={() => setTraer(false)}
+        session={session}
+        monthStart={monthStart}
+      />
       {editing === null ? null : (
         <ServicioSheet
           open
@@ -461,6 +470,17 @@ export function Servicios({
               Cuando carguen un servicio -- la luz, el gas, las expensas -- lo
               van a ver acá hasta que lo marquen como pagado.
             </p>
+            {/* The way into a month that has nothing: almost always the
+                same bills as last month, and writing them all down again
+                by hand is why a new month sits empty. */}
+            <button
+              className="btn btn-secondary btn-wide"
+              type="button"
+              onClick={() => setTraer(true)}
+            >
+              <Repeat />
+              Traer del mes pasado
+            </button>
           </div>
         )
       ) : (
@@ -504,6 +524,14 @@ export function Servicios({
               ))}
             </section>
           ) : null}
+          <button
+            className="btn btn-secondary btn-wide"
+            type="button"
+            onClick={() => setTraer(true)}
+          >
+            <Repeat />
+            Traer del mes pasado
+          </button>
         </>
       )}
       {sheets}
