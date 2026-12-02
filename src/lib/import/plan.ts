@@ -48,6 +48,17 @@ export type PlannedRow = {
   readonly paid: boolean
 }
 
+// A movement the household already has, as the duplicate check sees it.
+// Flattened from an Expense, a CardPurchase or a Pendiente, because what
+// makes two of them the same thing is the same four answers whichever
+// record they are kept in.
+export type ExistingMovement = {
+  readonly name: string
+  readonly amount: number | null
+  readonly date: Date
+  readonly currency: Currency
+}
+
 export type RejectedRow = {
   readonly line: number
   // What the row said, so the review screen can show the person which one
@@ -58,6 +69,10 @@ export type RejectedRow = {
 
 export type ImportPlan = {
   readonly rows: readonly PlannedRow[]
+  // Rows the household already has, which are left out rather than
+  // written again. Kept apart from `rows` so what gets saved is exactly
+  // what the review screen lists as going in.
+  readonly repeated: readonly PlannedRow[]
   readonly rejected: readonly RejectedRow[]
   // A file whose header is unusable -- the wrong file entirely, most
   // likely. Non-empty means nothing below it was even read.
@@ -198,7 +213,7 @@ export function planImport({
     (name) => !hasColumn(columns, COLUMNS[name]),
   ).map((name) => COLUMNS[name][0])
   if (missingColumns.length > 0) {
-    return { rows: [], rejected: [], missingColumns }
+    return { rows: [], repeated: [], rejected: [], missingColumns }
   }
 
   const categoryByName = new Map(
@@ -309,7 +324,67 @@ export function planImport({
     })
   }
 
-  return { rows: planned, rejected, missingColumns: [] }
+  return { rows: planned, repeated: [], rejected, missingColumns: [] }
+}
+
+// Two movements are the same one when they say the same thing: the same
+// name, on the same day, for the same amount in the same currency. The
+// method is deliberately not part of it -- a file that names the card
+// slightly differently from the row already saved is still the same
+// purchase -- and neither is the category, which is the thing most likely
+// to be tidied up afterwards.
+function sameMovement(row: PlannedRow, existing: ExistingMovement): boolean {
+  if (key(row.name) !== key(existing.name)) return false
+  if (row.currency !== existing.currency) return false
+  if (
+    row.date.getFullYear() !== existing.date.getFullYear() ||
+    row.date.getMonth() !== existing.date.getMonth() ||
+    row.date.getDate() !== existing.date.getDate()
+  ) {
+    return false
+  }
+  if (row.amount === null || existing.amount === null) {
+    return row.amount === existing.amount
+  }
+  // To the cent, so 4600 and 4600.004 are the same money and 4600 and
+  // 4601 are not.
+  return Math.round(row.amount * 100) === Math.round(existing.amount * 100)
+}
+
+// Splits a plan into what is new and what the household already has.
+//
+// Per direct feedback -- "seguro haya repetidos, el importador considera
+// eso no, así no se duplican" -- because the same file gets uploaded
+// twice as a matter of course: a statement is read in parts, and the
+// second half carries the first half's rows again.
+//
+// A repeated row is left out, not merged and not written: two genuinely
+// identical purchases on one day do happen (she had the same café twice
+// in one afternoon), so this never decides that one of them is a mistake
+// -- it says which ones it is not going to write, and anything it holds
+// back wrongly is one row to add from the form.
+export function markRepeated(
+  plan: ImportPlan,
+  existing: readonly ExistingMovement[],
+): ImportPlan {
+  const rows: PlannedRow[] = []
+  const repeated: PlannedRow[] = []
+  // Each saved movement answers for one row only, so a file that really
+  // does carry the same café twice gets one of them through when the
+  // household has one of them saved.
+  const taken = new Set<number>()
+  for (const row of plan.rows) {
+    const found = existing.findIndex(
+      (candidate, index) => !taken.has(index) && sameMovement(row, candidate),
+    )
+    if (found === -1) {
+      rows.push(row)
+      continue
+    }
+    taken.add(found)
+    repeated.push(row)
+  }
+  return { ...plan, rows, repeated }
 }
 
 // The header the template carries, which is also what the person gets when

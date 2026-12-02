@@ -4487,6 +4487,21 @@ a.card {
   gap: 8px;
   margin-left: auto;
 }
+/* a row the household already has: grey bar, no alarm colour -- it is not
+   an error, it is simply not going in again */
+.irow-dup {
+  border-left: 4px solid var(--ink-2);
+}
+.irow-dup .irow-head svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ink-2);
+}
+.irow-dup .irow-name,
+.irow-dup .irow-amt {
+  color: var(--ink-2);
+}
 
 /* "Ordenar por" above a month's list */
 .orderrow {
