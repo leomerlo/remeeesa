@@ -88,5 +88,10 @@ export function closingDayFor(
 export function closingShift(closings: Closings, purchaseDate: Date): 0 | 1 {
   const day = closingDayFor(closings, closingMonthKey(purchaseDate))
   if (day === null) return 0
-  return purchaseDate.getDate() >= day ? 1 : 0
+  // A card that closes on the 31st closes on the 28th of February, because
+  // that is the last day February has. Without this, nothing in a short
+  // month would ever be past the cierre and a whole month's purchases
+  // would land in the wrong Resumen.
+  const effective = Math.min(day, daysInMonth(purchaseDate))
+  return purchaseDate.getDate() >= effective ? 1 : 0
 }
