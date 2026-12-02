@@ -1,12 +1,18 @@
-import { AlertTriangle, Check, FileDown, Loader2, Upload } from 'lucide-react'
+import { AlertTriangle, Check, Copy, FileDown, Loader2, Upload } from 'lucide-react'
 import { useRef, useState } from 'react'
 import type { ReactElement } from 'react'
-import { listCards } from '@/lib/cards'
-import { listCategories } from '@/lib/expenses'
+import { listCards, listCardPurchasesInMonth } from '@/lib/cards'
+import { listCategories, listExpensesInMonth } from '@/lib/expenses'
 import type { Household } from '@/lib/households'
 import { downloadTextFile } from '@/lib/download'
-import { IMPORT_TEMPLATE_HEADER, planImport, runImport } from '@/lib/import'
-import type { ImportPlan, PlannedRow } from '@/lib/import'
+import { listPendientesForMonth } from '@/lib/pendientes'
+import {
+  IMPORT_TEMPLATE_HEADER,
+  markRepeated,
+  planImport,
+  runImport,
+} from '@/lib/import'
+import type { ExistingMovement, ImportPlan, PlannedRow } from '@/lib/import'
 import { Sheet } from '../Sheet'
 import { useSave } from '../useSave'
 import { formatAmount } from '../format'
@@ -111,7 +117,22 @@ export function ImportarSheet({
           listCategories({ db: session.db, householdId: household.id }),
           listCards({ db: session.db, householdId: household.id }),
         ])
-        const plan = planImport({ text, categories, methods })
+        const parsed = planImport({ text, categories, methods })
+        // Everything the household already has in the months the file
+        // touches, so a row that is already in can be left out instead of
+        // written a second time. Only those months: a statement read in
+        // two goes repeats its own rows, and that is the case this is for.
+        const plan =
+          parsed.rows.length === 0
+            ? parsed
+            : markRepeated(
+                parsed,
+                await existingIn({
+                  db: session.db,
+                  householdId: household.id,
+                  months: monthsOf(parsed.rows),
+                }),
+              )
         if (plan.missingColumns.length > 0) {
           setNote(
             `A ese archivo le faltan columnas: ${plan.missingColumns.join(', ')}. Bajá el archivo de ejemplo y copiá tus datos ahí.`,
@@ -276,6 +297,40 @@ export function ImportarSheet({
             <strong>{stage.fileName}</strong>. Todavía no se guardó nada.
           </p>
 
+          {stage.plan.repeated.length > 0 ? (
+            <div className="field">
+              <span className="flabel">
+                {stage.plan.repeated.length === 1
+                  ? '1 fila que ya tenías cargada'
+                  : `${String(stage.plan.repeated.length)} filas que ya tenías cargadas`}
+              </span>
+              <ul className="irows">
+                {stage.plan.repeated.map((row) => (
+                  <li className="irow irow-dup" key={row.line}>
+                    <div className="irow-head">
+                      <Copy aria-hidden />
+                      <span className="irow-name">{row.name}</span>
+                      <span className="irow-amt">
+                        {row.amount === null
+                          ? 'A confirmar'
+                          : formatAmount(row.amount, row.currency)}
+                      </span>
+                    </div>
+                    <p className="irow-why">
+                      Mismo nombre, mismo día y mismo monto. No se vuelve a
+                      cargar.
+                    </p>
+                  </li>
+                ))}
+              </ul>
+              <p className="fnote">
+                Si alguna es de verdad un segundo gasto igual el mismo día,
+                cargala desde el botón de siempre: el archivo no la va a
+                distinguir.
+              </p>
+            </div>
+          ) : null}
+
           {stage.plan.rejected.length > 0 ? (
             <div className="field">
               <span className="flabel">
@@ -362,4 +417,69 @@ export function ImportarSheet({
       ) : null}
     </Sheet>
   )
+}
+
+// The months a file touches, deduplicated: reading every month of the
+// household to answer "is this one already in?" would be most of the
+// database for a file of six rows.
+function monthsOf(rows: readonly PlannedRow[]): readonly Date[] {
+  const seen = new Map<string, Date>()
+  for (const row of rows) {
+    const start = new Date(row.date.getFullYear(), row.date.getMonth(), 1)
+    seen.set(`${String(start.getFullYear())}-${String(start.getMonth())}`, start)
+  }
+  return [...seen.values()]
+}
+
+// Everything the household has already written down in those months, in
+// the one shape the duplicate check compares: a gasto, a consumo and a
+// servicio are all "this name, this day, this much".
+async function existingIn({
+  db,
+  householdId,
+  months,
+}: {
+  readonly db: BetaSession['db']
+  readonly householdId: string
+  readonly months: readonly Date[]
+}): Promise<readonly ExistingMovement[]> {
+  const perMonth = await Promise.all(
+    months.map(async (monthStart) => {
+      const monthEnd = new Date(
+        monthStart.getFullYear(),
+        monthStart.getMonth() + 1,
+        1,
+      )
+      const [expenses, purchases, bills] = await Promise.all([
+        listExpensesInMonth({ db, householdId, monthStart, monthEnd }),
+        listCardPurchasesInMonth({ db, householdId, monthStart, monthEnd }),
+        listPendientesForMonth({ db, householdId, monthStart, monthEnd }),
+      ])
+      return [
+        ...expenses.map((expense) => ({
+          name: expense.name,
+          amount: expense.price,
+          date: expense.expenseDate,
+          currency: expense.currency,
+        })),
+        ...purchases.map((purchase) => ({
+          name: purchase.name,
+          amount: purchase.total,
+          date: purchase.purchaseDate,
+          currency: purchase.currency,
+        })),
+        // A card's Resumen is rebuilt from its purchases rather than
+        // written down, so it is nobody's duplicate.
+        ...bills
+          .filter((bill) => bill.cardId === undefined)
+          .map((bill) => ({
+            name: bill.name,
+            amount: bill.expectedAmount,
+            date: bill.dueDate,
+            currency: bill.currency ?? ('ARS' as const),
+          })),
+      ]
+    }),
+  )
+  return perMonth.flat()
 }

@@ -4487,3 +4487,16 @@ a.card {
   gap: 8px;
   margin-left: auto;
 }
+.irow-dup {
+  border-left: 4px solid var(--ink-2);
+}
+.irow-dup .irow-head svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--ink-2);
+}
+.irow-dup .irow-name,
+.irow-dup .irow-amt {
+  color: var(--ink-2);
+}
