@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Card as PaymentMethod, CardPurchase } from '@/lib/cards'
 import { createCardPurchase, markPendientePaidWithCard } from '@/lib/cards'
-import { createPendiente } from '@/lib/pendientes'
+import { createPendiente, markPendientePaid } from '@/lib/pendientes'
 import { currentMonthRange } from '@/lib/expenses'
 import type { Category, Expense } from '@/lib/expenses'
 import type { HouseholdsDb } from '@/lib/households'
@@ -610,6 +610,56 @@ describe('editing a gasto into a servicio', () => {
       expect(await settled(it_)).toHaveLength(1)
     })
     expect((await settled(it_))[0]?.name).toBe('Gimnasio Flor')
+  })
+
+  // The gasto that paid a bill, which is a different case from a gasto
+  // standing on its own: there is nothing to convert, the bill is already
+  // there, and the switch is the whole answer. Turning it on set the flag
+  // on the bill and left the payment unmarked, so the payment stayed in
+  // Gastos while Servicios called it a servicio. Per direct feedback: "le
+  // puse todos los meses, y no se pasa a servicios".
+  async function paidBillGasto(it_: House): Promise<Expense> {
+    const bill = await it_.db.createPendiente({
+      householdId: it_.householdId,
+      categoryId: it_.categories[0]?.id ?? '',
+      name: 'ARBA',
+      dueDate: TODAY,
+      expectedAmount: 1,
+      // Not flagged, which is exactly how a bill written down in a hurry
+      // comes out -- and what made this go wrong.
+      recurring: false,
+      autoDebit: false,
+      currency: 'ARS',
+    })
+    const paid = await markPendientePaid({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendienteId: bill.id,
+      memberId: FLOR,
+      authorDisplayName: 'Flor',
+      finalAmount: 1,
+      paymentDate: TODAY,
+    })
+    return paid.expense
+  }
+
+  it('marks the payment of a bill as a servicio too, not just the bill', async () => {
+    const it_ = await house()
+    const payment = await paidBillGasto(it_)
+    expect(payment.isService).toBe(false)
+
+    edit(it_, payment)
+    fireEvent.click(screen.getByRole('switch', { name: /Todos los meses/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Guardar/ }))
+
+    await waitFor(async () => {
+      expect((await settled(it_))[0]?.recurring).toBe(true)
+    })
+    const after = await movements(it_)
+    expect(after.expenses).toHaveLength(1)
+    expect(after.expenses[0]?.name).toBe('ARBA')
+    // The one that decides whether Gastos lists it.
+    expect(after.expenses[0]?.isService).toBe(true)
   })
 
   it('turns it into a bill still owed when Ya lo pagué goes off', async () => {

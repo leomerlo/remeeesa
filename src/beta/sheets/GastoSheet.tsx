@@ -332,7 +332,15 @@ export function GastoSheet({
         })
       }
 
-      const editExpense = async (expenseId: string): Promise<unknown> =>
+      // isService: left exactly as it was found on a gasto that stands on
+      // its own, because a conversion writes it on the record it builds.
+      // On the payment of a bill there is no conversion -- the switches are
+      // the whole answer and nothing else was writing it -- so that case
+      // passes what the bill now says. See the billId branch.
+      const editExpense = async (
+        expenseId: string,
+        isService = expense?.isService ?? false,
+      ): Promise<unknown> =>
         updateExpense({
           db: session.db,
           householdId,
@@ -342,10 +350,7 @@ export function GastoSheet({
           categoryId,
           comments: draft.comments,
           expenseDate: date,
-          // Left exactly as it was found: whether this is a servicio is
-          // answered by the switches, and a conversion writes it on the
-          // record it builds.
-          isService: expense?.isService ?? false,
+          isService,
           currency: draft.currency,
           paymentMethodId: methodId,
         })
@@ -393,6 +398,18 @@ export function GastoSheet({
           purchase !== null
             ? purchase.cardId
             : (expense?.paymentMethodId ?? null)
+        // Before the payment, not after it. markPendientePaid stamps the
+        // gasto it writes with whatever the bill says at that moment, so
+        // re-settling first and saving the switch afterwards wrote a fresh
+        // gasto with the old answer on it -- the money changed method and
+        // stopped being a servicio in the same save.
+        const edited = await setPendienteRecurrence({
+          db: session.db,
+          householdId,
+          pendienteId: billId,
+          recurring: draft.recurring,
+          autoDebit: draft.autoDebit,
+        })
         if (!draft.paid) {
           // Undoing the payment takes its gasto -- or its consumo -- with
           // it, and leaves the bill owed again.
@@ -409,15 +426,14 @@ export function GastoSheet({
           })
           await settle(billId)
         } else if (expense !== null) {
-          await editExpense(expense.id)
+          // What the bill now says, not what the gasto said before: turning
+          // "todos los meses" on from this form set the flag on the bill
+          // and left its payment unmarked, so the payment stayed in Gastos.
+          // Per direct feedback: "le puse todos los meses, y no se pasa a
+          // servicios".
+          await editExpense(expense.id, draft.recurring)
         }
-        return setPendienteRecurrence({
-          db: session.db,
-          householdId,
-          pendienteId: billId,
-          recurring: draft.recurring,
-          autoDebit: draft.autoDebit,
-        })
+        return edited
       }
 
       if (purchase !== null) {
