@@ -405,3 +405,42 @@ describe('a servicio paid with a credit card', () => {
     expect(badge).not.toHaveClass('soft')
   })
 })
+
+// Ordering the month, per direct request: "agregar un orden por en los
+// gastos y en los servicios, puede ser por fecha o por orden alfabético --
+// o sea fecha de vencimiento".
+describe('ordenar los servicios', () => {
+  // The rows in the order the screen puts them: each one opens its form
+  // from a button labelled with its name.
+  const names = (): readonly string[] =>
+    screen
+      .getAllByRole('button', { name: /^Editar / })
+      .map((node) => (node.getAttribute('aria-label') ?? '').slice('Editar '.length))
+
+  it('starts by vencimiento, so what falls due first is read first', async () => {
+    render(await house())
+
+    await screen.findByRole('button', { name: 'Editar Luz' })
+    // Luz is due the 10th and Expensas the 13th.
+    expect(names()).toEqual(['Luz', 'Expensas'])
+  })
+
+  it('sorts alphabetically when that is picked', async () => {
+    render(await house())
+    await screen.findByRole('button', { name: 'Editar Luz' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nombre' }))
+
+    expect(names()).toEqual(['Expensas', 'Luz'])
+  })
+
+  it('goes back to the vencimiento', async () => {
+    render(await house())
+    await screen.findByRole('button', { name: 'Editar Luz' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nombre' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Vencimiento' }))
+
+    expect(names()).toEqual(['Luz', 'Expensas'])
+  })
+})
