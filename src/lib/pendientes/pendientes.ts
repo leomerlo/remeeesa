@@ -444,8 +444,10 @@ export async function listRecurrentesToCarry(input: {
 }
 
 // Creates each picked bill one month on: same name, category, amount,
-// currency and débito automático, due the same day of the month (see
-// nextCycleDueDate).
+// currency, payment method and débito automático, due the same day of the
+// month (see nextCycleDueDate). Everything the bill said, so the money
+// lands where it landed last month; what the household checks afterwards
+// is the amount and the date.
 // Not atomic -- if one write fails the others still land, and reopening the
 // list shows those as already there.
 export async function carryRecurrentes(input: {
@@ -464,6 +466,16 @@ export async function carryRecurrentes(input: {
         expectedAmount: pendiente.expectedAmount,
         recurring: true,
         autoDebit: pendiente.autoDebit,
+        // And what pays it, which is the half that was missing. A bill on
+        // débito automático is settled with whatever the bill says it is
+        // paid with, so one carried over without its method was taken as
+        // cash -- a servicio on a credit card stopped landing in that
+        // card's Resumen and started coming out of the month instead. Per
+        // direct feedback: "debe pasarse el método de pago y si es débito
+        // automático o no, todo tal cual, así se distribuye bien; lo que
+        // uno tiene que hacer como usuario es revisar los montos y
+        // vencimientos".
+        paymentMethodId: pendiente.paymentMethodId ?? null,
         // A dollar subscription is still a dollar one next month.
         currency: pendiente.currency,
       }),

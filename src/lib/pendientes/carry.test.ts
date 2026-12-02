@@ -243,3 +243,68 @@ describe('listRecurrentesToCarry', () => {
     expect(carried?.dueDate.getMonth()).toBe(10)
   })
 })
+
+// What the carried bill is paid with, which decides where next month's
+// money lands: a servicio on a credit card belongs in that card's Resumen,
+// not in the month. It used to carry the débito automático flag and not
+// the method, so a bill the bank takes every month came over as cash and
+// was settled out of the month instead. Per direct feedback: "debe pasarse
+// el método de pago y si es débito automático o no, todo tal cual, así se
+// distribuye bien".
+describe('what pays it comes over too', () => {
+  it('carries the payment method and the débito automático', async () => {
+    const { db, householdId, categoryId } = await setUp()
+    const visa = await createCard({
+      db,
+      householdId,
+      name: 'Visa',
+      kind: 'credito',
+      currency: 'ARS',
+    })
+    const edenor = await createPendiente({
+      db,
+      householdId,
+      categoryId,
+      name: 'Edenor',
+      dueDate: LAST_MONTH,
+      expectedAmount: 36_800,
+      recurring: true,
+      autoDebit: true,
+      paymentMethodId: visa.id,
+    })
+
+    const [carried] = await carryRecurrentes({
+      db,
+      householdId,
+      pendientes: [edenor],
+    })
+
+    expect(carried?.paymentMethodId).toBe(visa.id)
+    expect(carried?.autoDebit).toBe(true)
+    expect(carried?.recurring).toBe(true)
+    // And what the household is left to check: the amount and the date.
+    expect(carried?.expectedAmount).toBe(36_800)
+    expect(carried?.dueDate.getMonth()).toBe(10)
+  })
+
+  it('carries cash as cash rather than inventing a method', async () => {
+    const { db, householdId, categoryId } = await setUp()
+    const expensas = await bill({
+      db,
+      householdId,
+      categoryId,
+      name: 'Expensas',
+      amount: 88_000,
+      recurring: true,
+    })
+
+    const [carried] = await carryRecurrentes({
+      db,
+      householdId,
+      pendientes: [expensas],
+    })
+
+    expect(carried?.paymentMethodId ?? null).toBeNull()
+    expect(carried?.autoDebit).toBe(false)
+  })
+})
