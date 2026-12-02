@@ -25,6 +25,7 @@ import { formatAmount, monthName } from '../format'
 import type { BetaSession } from '../data'
 import { PagarSheet, ServicioSheet } from '../sheets/ServicioSheet'
 import { TraerSheet } from '../sheets/TraerSheet'
+import { byName, OrderPicker, useOrder } from '../order'
 import { LoadFailed, Title } from './Gastos'
 
 export function Servicios({
@@ -45,6 +46,7 @@ export function Servicios({
   // "todos los meses" on, which is where the v1 puts it too.
   const [editing, setEditing] = useState<Pendiente | null>(null)
   const [traer, setTraer] = useState(false)
+  const { order, setOrder } = useOrder('servicios')
   const [paying, setPaying] = useState<Pendiente | null>(null)
   // One box over both tabs: looking for the luz, you do not first want to
   // know whether you paid it with a card.
@@ -257,9 +259,18 @@ export function Servicios({
 
   // What the lists under the tabs show, which is the only thing the
   // search touches.
-  const unpaid = allUnpaid.filter(matches)
-  const paid = allPaid.filter(matches)
-  const onCard = allOnCard.filter(matches)
+  // By vencimiento is how a month of bills reads -- what falls due first
+  // is what has to be dealt with first -- and by name is for finding one
+  // you already have in mind. The paid/unpaid split is not an order and
+  // stays either way: what is still owed is the only part anybody has to
+  // act on.
+  const ordered = <T extends Pendiente>(these: readonly T[]): readonly T[] =>
+    order === 'nombre'
+      ? [...these].sort((left, right) => byName(left.name, right.name))
+      : these
+  const unpaid = ordered(allUnpaid.filter(matches))
+  const paid = ordered(allPaid.filter(matches))
+  const onCard = ordered(allOnCard.filter(matches))
 
   const header = (
     <Title
@@ -409,6 +420,7 @@ export function Servicios({
         {hero}
         {finder}
         {segment}
+        <OrderPicker order={order} onChange={setOrder} dateLabel="Vencimiento" />
         {onCard.length === 0 && asked ? (
           <NoMatch query={query} onClear={() => setQuery('')} />
         ) : onCard.length === 0 ? (
@@ -457,6 +469,7 @@ export function Servicios({
       {hero}
       {finder}
       {segment}
+      <OrderPicker order={order} onChange={setOrder} dateLabel="Vencimiento" />
       {unpaid.length === 0 && paid.length === 0 ? (
         asked ? (
           <NoMatch query={query} onClear={() => setQuery('')} />
