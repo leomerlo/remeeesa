@@ -11,6 +11,7 @@ import { ListSkeleton, NameSkel } from '../Skeleton'
 import { Figure } from '../Figure'
 import { MonthPager } from '../MonthPager'
 import { useMonth } from '../MonthContext'
+import { byName, OrderPicker, useOrder } from '../order'
 import { ExpenseRow, PurchaseRow } from '../rows'
 import { formatAmount, monthName } from '../format'
 import type { BetaSession } from '../data'
@@ -84,6 +85,8 @@ export function Gastos({
   // the month it is showing and the two views are true whatever comes
   // back, and a header that appears a beat later is the jump a loading
   // state exists to prevent.
+  const { order, setOrder } = useOrder('gastos')
+
   const segment = (
     <div className="segment">
       <button
@@ -192,7 +195,14 @@ export function Gastos({
       currency: purchase.currency,
       purchase,
     }))
-  const items = view === 'mes' ? delMes : conTarjeta
+  // By date is how the month reads and how the database already hands it
+  // over; by name is a different question -- "¿cargué el super?" -- and
+  // then the day headings below are noise, so they are dropped.
+  const unsorted = view === 'mes' ? delMes : conTarjeta
+  const items =
+    order === 'nombre'
+      ? [...unsorted].sort((left, right) => byName(left.name, right.name))
+      : unsorted
 
   // Pesos only, like every other peso figure in the app: a $45 expense in
   // dollars is not 45 pesos, and adding it in made this screen's total
@@ -301,9 +311,13 @@ export function Gastos({
 
   const rows = items.map((item, index) => ({
     item,
-    // A day gets a header the first time it appears.
+    // A day gets a header the first time it appears -- and only while the
+    // list is in date order, where a day is a run of rows rather than
+    // something that comes back every few lines.
     header:
-      index === 0 || items[index - 1]?.date.getDate() !== item.date.getDate(),
+      order === 'fecha' &&
+      (index === 0 ||
+        items[index - 1]?.date.getDate() !== item.date.getDate()),
   }))
 
   return (
@@ -311,6 +325,7 @@ export function Gastos({
       {header}
       {hero}
       {segment}
+      <OrderPicker order={order} onChange={setOrder} dateLabel="Fecha" />
       <div className="sec">
         {rows.map(({ item, header: dayHeader }) => (
           <div key={item.id}>
