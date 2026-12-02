@@ -3,6 +3,8 @@ export type { ClosingMonth, Closings } from './closing'
 export {
   closingDayFor,
   closingMonthKey,
+  daysInMonth,
+  MAX_CLOSING_DAY,
   closingShift,
   parseClosingDay,
   parseClosings,

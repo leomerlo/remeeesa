@@ -49,6 +49,19 @@ describe('closingShift', () => {
   it('does nothing at all when no cierre has been set', () => {
     expect(closingShift({}, new Date(2026, 10, 27, 12))).toBe(0)
   })
+
+  // A card that closes on the 31st closes on the last day of a month that
+  // has no 31st; otherwise nothing in February would ever be past the
+  // cierre and a whole month would land in the wrong Resumen.
+  it('closes on the last day of a month that is shorter', () => {
+    const endOfMonth = { '2027-01': 31 }
+    // February 2027 has 28 days.
+    expect(closingShift(endOfMonth, new Date(2027, 1, 27, 12))).toBe(0)
+    expect(closingShift(endOfMonth, new Date(2027, 1, 28, 12))).toBe(1)
+    // And on a month that does reach it, the 31st is the 31st.
+    expect(closingShift(endOfMonth, new Date(2027, 0, 30, 12))).toBe(0)
+    expect(closingShift(endOfMonth, new Date(2027, 0, 31, 12))).toBe(1)
+  })
 })
 
 describe('reading what is stored', () => {
@@ -65,16 +78,20 @@ describe('reading what is stored', () => {
         noviembre: 26,
         '2026-13': 4,
         '2026-12': 'el 22',
-        '2027-01': 31,
+        '2027-01': 32,
       }),
     ).toEqual({ '2026-11': 26 })
   })
 
-  it('refuses a day a month may not have', () => {
-    expect(() => parseClosingDay(29)).toThrow(/del 1 al 28/)
-    expect(() => parseClosingDay(0)).toThrow(/del 1 al 28/)
-    expect(() => parseClosingDay(26.5)).toThrow(/entero/)
+  it('takes every day a month can have', () => {
     expect(parseClosingDay(26)).toBe(26)
+    expect(parseClosingDay(31)).toBe(31)
+  })
+
+  it('refuses a day no month has', () => {
+    expect(() => parseClosingDay(32)).toThrow(/del 1 al 31/)
+    expect(() => parseClosingDay(0)).toThrow(/del 1 al 31/)
+    expect(() => parseClosingDay(26.5)).toThrow(/entero/)
   })
 
   it('keys a month the way a resumen id does', () => {

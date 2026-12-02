@@ -22,18 +22,27 @@ export function closingMonthKey(date: Date): ClosingMonth {
   return `${String(date.getFullYear())}-${month}`
 }
 
+// Every day a month can have. It was capped at 28 so that a cierre could
+// not name a day some month does not reach -- which solved that by
+// refusing a real closing day, since cards do close on the 29th, the 30th
+// and the 31st. Per direct feedback: "llega hasta el 28, tiene que tener
+// todos los días máximos de un mes". A month that is shorter than the day
+// stored is handled where it matters instead, in closingShift.
+export const MAX_CLOSING_DAY = 31
+
 export function parseClosingDay(value: unknown): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) {
     throw new Error('El día de cierre tiene que ser un número entero')
   }
-  // 28 rather than 31: a cierre on the 29th, 30th or 31st does not exist in
-  // every month, and a card that closed on the 31st of January would have
-  // no cierre at all in February. The banks this is built for close in the
-  // third or fourth week.
-  if (value < 1 || value > 28) {
-    throw new Error('El día de cierre va del 1 al 28')
+  if (value < 1 || value > MAX_CLOSING_DAY) {
+    throw new Error(`El día de cierre va del 1 al ${String(MAX_CLOSING_DAY)}`)
   }
   return value
+}
+
+// How many days that month has: 31 in December, 28 or 29 in February.
+export function daysInMonth(date: Date): number {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()
 }
 
 // Anything that is not a map of month to day is no cierre at all, which is
@@ -46,7 +55,7 @@ export function parseClosings(value: unknown): Closings {
   for (const [key, day] of Object.entries(value as Record<string, unknown>)) {
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) continue
     if (typeof day !== 'number' || !Number.isInteger(day)) continue
-    if (day < 1 || day > 28) continue
+    if (day < 1 || day > MAX_CLOSING_DAY) continue
     out[key] = day
   }
   return out
