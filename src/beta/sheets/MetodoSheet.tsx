@@ -9,6 +9,7 @@ import {
   closingDayFor,
   closingMonthKey,
   createCard,
+  daysInMonth,
   deleteCard,
   setCardClosingDay,
   updateCard,
@@ -232,13 +233,7 @@ export function MetodoSheet({
           label="Qué día cierra el resumen"
           value={closingDay}
           onChange={setClosingDay}
-          options={[
-            { value: '', label: 'Todavía no sé' },
-            ...Array.from({ length: 28 }, (_, index) => ({
-              value: String(index + 1),
-              label: `El ${String(index + 1)}`,
-            })),
-          ]}
+          options={closingDayOptions(closingDay)}
           hint="Lo que compren ese día o después entra en el resumen siguiente. Queda puesto para los meses que vienen; si un mes cierra otro día, lo cambiás acá."
         />
       ) : null}
@@ -281,4 +276,29 @@ export function MetodoSheet({
       )}
     </Sheet>
   )
+}
+
+// The days this month actually has, as bare numbers.
+//
+// It used to offer 1 to 28 with an "El" in front of each. Per direct
+// feedback: "llega hasta el 28, tiene que tener todos los días máximos de
+// un mes, y que no diga El x, que diga solo el número". So December
+// offers 31 and February 28 -- and a day already saved that this month
+// does not reach is kept on the list, so changing a card's name in
+// February never silently drops a cierre set on the 31st.
+function closingDayOptions(
+  current: string,
+): readonly { readonly value: string; readonly label: string }[] {
+  const saved = Number(current)
+  const last = Math.max(
+    daysInMonth(new Date()),
+    Number.isInteger(saved) ? saved : 0,
+  )
+  return [
+    { value: '', label: 'Todavía no sé' },
+    ...Array.from({ length: last }, (_, index) => ({
+      value: String(index + 1),
+      label: String(index + 1),
+    })),
+  ]
 }

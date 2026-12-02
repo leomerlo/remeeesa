@@ -105,6 +105,22 @@ async function totalOf(
 }
 
 describe('telling a credit card what day it closes', () => {
+  // November has 30 days, so the list runs 1..30 with no "El" in front --
+  // "que no diga El x, que diga solo el número".
+  it('offers every day the month has, as bare numbers', async () => {
+    const it_ = await house()
+    open(it_, it_.visa)
+
+    const field = await screen.findByLabelText('Qué día cierra el resumen')
+    const labels = [...field.querySelectorAll('option')].map(
+      (option) => option.textContent,
+    )
+    expect(labels[0]).toBe('Todavía no sé')
+    expect(labels[1]).toBe('1')
+    expect(labels.at(-1)).toBe('30')
+    expect(labels).not.toContain('El 13')
+  })
+
   it('is asked for on a credit card and nowhere else', async () => {
     const it_ = await house()
     open(it_, it_.visa)

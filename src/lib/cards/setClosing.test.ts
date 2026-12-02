@@ -179,11 +179,11 @@ describe('setting what day the card closed', () => {
     expect(result.locked.map((one) => one.name)).toEqual(['Trabado'])
   })
 
-  it('refuses a day that some month does not have', async () => {
+  it('refuses a day no month has', async () => {
     const { db, householdId, cardId } = await setup()
     await expect(
-      setCardClosingDay({ db, householdId, cardId, day: 31, now: TODAY }),
-    ).rejects.toThrow(/del 1 al 28/)
+      setCardClosingDay({ db, householdId, cardId, day: 32, now: TODAY }),
+    ).rejects.toThrow(/del 1 al 31/)
   })
 
   it('refuses on anything that is not a credit card', async () => {
