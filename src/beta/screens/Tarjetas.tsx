@@ -108,12 +108,17 @@ export function Tarjetas({
 
   return (
     <>
-      <CierreReminder methods={credit} session={session} />
       <Title
         text="Tarjetas"
         sub="Todo lo que pagaron con tarjetas de crédito, ya sean gastos o servicios."
         pager
       />
+
+      {/* Under the screen's own name, not above it: pinned to the top it
+          read as part of the app's header rather than as something this
+          month is asking, and it sat flush against it -- "el alert de las
+          tarjetas de este mes está pegado". */}
+      <CierreReminder methods={credit} session={session} />
 
       {/* Its figure keeps the hero's own size: this screen says one
           thing and the rest of the app's panels were levelled to one

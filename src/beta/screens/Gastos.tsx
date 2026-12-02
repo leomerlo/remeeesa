@@ -152,7 +152,18 @@ export function Gastos({
   // is where the month's whole figure lives.
   const cards = cardCategoryIds({ pendientes, categories })
   const expenses = data.data.expenses.filter(
-    (expense) => !isServicio(expense) && !cards.has(expense.categoryId),
+    (expense) =>
+      !isServicio(expense) &&
+      // The payment of a cuenta belongs to Servicios, which is where the
+      // cuenta itself is. The card half of this screen has always left
+      // out a consumo that came from a bill -- "es un servicio, no me
+      // tiene que aparecer en gastos" -- and the cash half never did,
+      // because it leaned on isService, which is only set when the bill
+      // is marked recurring. ARBA is paid every month and its bill was
+      // not flagged, so its payment showed up here, on the screen whose
+      // own figure says "sin contar los servicios".
+      expense.pendienteId === null &&
+      !cards.has(expense.categoryId),
   )
   const several = members.length > 1
   const header = (
