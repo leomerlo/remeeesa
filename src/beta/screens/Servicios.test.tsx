@@ -139,7 +139,9 @@ describe('looking for a servicio', () => {
 // charged, which is a whole month of it sitting among what the household
 // still has to pay.
 describe('a servicio a credit card pays', () => {
-  async function houseWithEdenorOnTheVisa(): Promise<BetaSession> {
+  async function houseWithEdenorOnTheVisa(
+    autoDebit = false,
+  ): Promise<BetaSession> {
     const session = await house()
     const householdId = session.householdId ?? ''
     const visa = await session.db.createCard({
@@ -160,7 +162,7 @@ describe('a servicio a credit card pays', () => {
       dueDate: DUE(18),
       expectedAmount: 42_000,
       recurring: true,
-      autoDebit: true,
+      autoDebit,
       paymentMethodId: visa.id,
       currency: 'ARS',
     })
@@ -208,6 +210,23 @@ describe('a servicio a credit card pays', () => {
 
     expect(await screen.findByText('Pagar Edenor')).toBeInTheDocument()
     expect(screen.getByLabelText('Cuándo')).toBeInTheDocument()
+  })
+
+  // And the other half of it. Per direct feedback -- "si yo pago con
+  // tarjeta, ¿por qué tengo ya lo pagué? si es la tarjeta, ya está, no
+  // tengo que marcar nada" -- a bill the bank takes on its own, for an
+  // amount the app already knows, is settled without anybody touching
+  // it. A button there reads as a chore that does not exist, and tempts
+  // marking a bill the bank has not charged yet.
+  it('offers no button when the bank takes it on its own', async () => {
+    render(await houseWithEdenorOnTheVisa(true))
+    await screen.findByText('Luz')
+    fireEvent.click(screen.getByRole('button', { name: 'Con tarjeta' }))
+
+    // The bill is there, with its badge. What is gone is the chore.
+    expect(await screen.findByText('Edenor')).toBeInTheDocument()
+    expect(screen.getByText('Débito automático')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ya lo pagué' })).toBeNull()
   })
 })
 
