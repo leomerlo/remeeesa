@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Check, CreditCard, Plus, ReceiptText } from 'lucide-react'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import type { ReactElement, ReactNode } from 'react'
 import { computeSpentThisMonth, isServicio } from '@/lib/expenses'
 import type { Expense } from '@/lib/expenses'
@@ -22,7 +23,17 @@ export function Gastos({
 }: {
   readonly session: BetaSession
 }): ReactElement {
-  const [view, setView] = useState<'mes' | 'tarjeta'>('mes')
+  // Which of the two the screen is on lives in the address rather than in
+  // state, the way Servicios already holds its own, so somewhere else can
+  // send you straight to one. Tarjetas does: a line of a Resumen that is
+  // plain shopping lives in "Con tarjeta", and finding it by hand meant
+  // knowing that first. Replaced rather than pushed -- the back button
+  // should leave the screen, not walk back through tabs.
+  const [params, setParams] = useSearchParams()
+  const view = params.get('ver') === 'tarjeta' ? 'tarjeta' : 'mes'
+  const setView = (next: 'mes' | 'tarjeta'): void => {
+    setParams(next === 'tarjeta' ? { ver: 'tarjeta' } : {}, { replace: true })
+  }
   const [editing, setEditing] = useState<Expense | null>(null)
   const [adding, setAdding] = useState(false)
   // The same form, over a consumo on a card instead of a gasto.
@@ -327,8 +338,7 @@ export function Gastos({
     // something that comes back every few lines.
     header:
       order === 'fecha' &&
-      (index === 0 ||
-        items[index - 1]?.date.getDate() !== item.date.getDate()),
+      (index === 0 || items[index - 1]?.date.getDate() !== item.date.getDate()),
   }))
 
   return (
