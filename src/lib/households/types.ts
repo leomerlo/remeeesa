@@ -478,6 +478,11 @@ export type HouseholdsDb = {
     readonly cardId: string
     readonly resumenCategoryId: string
     readonly actualShift: number
+    // Where the day it was bought puts it, against the card's cierre.
+    // Usually what the consumo already says, and then only its cuotas
+    // move; when the consumo itself is in the wrong Resumen, this is the
+    // right one and the consumo is rewritten to say so.
+    readonly correctShift: number
   }): Promise<CardPurchase>
   // Same transaction and rejections as updateCardPurchase, with no cuotas
   // after.

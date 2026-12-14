@@ -6,6 +6,7 @@ import { scanPlacements } from '@/lib/cards'
 import type { CardPurchase, Misplacement } from '@/lib/cards'
 import { Sheet } from '../Sheet'
 import { useSave } from '../useSave'
+import { formatDate } from '@/lib/format'
 import { formatAmount, monthName } from '../format'
 import type { BetaSession } from '../data'
 
@@ -32,7 +33,10 @@ export function useMisplacedCuotas(session: BetaSession) {
     enabled: householdId !== null,
     queryFn: async () => {
       const id = householdId as string
-      const pendientes = await session.db.listPendientes({ householdId: id })
+      const [pendientes, cards] = await Promise.all([
+        session.db.listPendientes({ householdId: id }),
+        session.db.listCards({ householdId: id }),
+      ])
       // Only Resúmenes carry cuotas, and only pending ones can be touched.
       const resumenes = pendientes.filter(
         (pendiente) => (pendiente.purchaseIds ?? []).length > 0,
@@ -52,6 +56,7 @@ export function useMisplacedCuotas(session: BetaSession) {
           (purchase): purchase is CardPurchase => purchase !== null,
         ),
         resumenes,
+        cards,
       })
     },
   })
@@ -74,7 +79,7 @@ function Row({
 }: {
   readonly misplacement: Misplacement
 }): ReactElement {
-  const { purchase, actualShift, expectedShift } = misplacement
+  const { purchase, storedShift, expectedShift } = misplacement
   return (
     <li className="irow">
       <div className="irow-head">
@@ -84,8 +89,18 @@ function Row({
         </span>
       </div>
       <p className="irow-why">
-        De {monthOf(purchase, actualShift)} a {monthOf(purchase, expectedShift)}
-        {purchase.cuotas > 1 ? `, ${String(purchase.cuotas)} cuotas` : ''}
+        Comprado el {formatDate(purchase.purchaseDate)}
+        {purchase.cuotas > 1 ? `, en ${String(purchase.cuotas)} cuotas` : ''}.
+      </p>
+      <p className="irow-why">
+        {misplacement.reason === 'cierre'
+          ? 'Por esa fecha y el cierre de la tarjeta va al resumen de '
+          : 'Su plata quedó en otro resumen. Va al de '}
+        <b>{monthOf(purchase, expectedShift)}</b>
+        {expectedShift === storedShift
+          ? ''
+          : `, no al de ${monthOf(purchase, storedShift)}`}
+        .
       </p>
     </li>
   )
@@ -114,6 +129,9 @@ function Blocked({
                 {formatAmount(purchase.total, purchase.currency)}
               </span>
             </div>
+            <p className="irow-why">
+              Comprado el {formatDate(purchase.purchaseDate)}.
+            </p>
           </li>
         ))}
       </ul>
@@ -156,6 +174,7 @@ export function ReubicarSheet({
           cardId: misplacement.purchase.cardId,
           resumenCategoryId: misplacement.purchase.categoryId,
           actualShift: misplacement.actualShift,
+          correctShift: misplacement.expectedShift,
         })
       }
     })

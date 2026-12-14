@@ -7,7 +7,7 @@ import {
   repairChanges,
   scanPlacements,
 } from './repair'
-import type { CardPurchase } from './types'
+import type { Card, CardPurchase } from './types'
 
 const CARD = 'card-1'
 
@@ -242,5 +242,110 @@ describe('scanPlacements', () => {
     expect(scan.misplaced).toEqual([])
     expect(scan.locked).toEqual([])
     expect(scan.unexplained).toEqual([])
+  })
+})
+
+// The other half of the problem, and the one she hit: the cuotas sit
+// exactly where the consumo says, and the consumo is in the wrong month
+// for the day it was bought. "Es simplemente comparar la fecha y ver en
+// qué tienen que entrar."
+describe('checking a consumo against the card cierre', () => {
+  const CARD_WITH_CIERRE: Card = {
+    id: CARD,
+    householdId: 'household-1',
+    name: 'Visa Flor',
+    kind: 'credito',
+    currency: 'ARS',
+    brand: 'visa',
+    closings: { '2026-11': 30 },
+    createdAt: new Date(2026, 0, 1),
+  }
+
+  function placed(p: CardPurchase, shift: number) {
+    return idsWith(p, shift).map((id) => ({ id, purchaseIds: [p.id] }))
+  }
+
+  it('flags a consumo sitting a month late for the day it was bought', () => {
+    // Bought the 15th, well before the cierre on the 30th: it belongs to
+    // the statement that closes this month, not the next one.
+    const late = purchase({
+      id: 'swiss',
+      purchaseDate: new Date(2026, 10, 15),
+      cuotas: 1,
+      resumenShift: 1,
+    })
+    const scan = scanPlacements({
+      purchases: [late],
+      resumenes: placed(late, 1),
+      cards: [CARD_WITH_CIERRE],
+    })
+    expect(scan.misplaced).toHaveLength(1)
+    expect(scan.misplaced[0]?.actualShift).toBe(1)
+    expect(scan.misplaced[0]?.expectedShift).toBe(0)
+    expect(scan.misplaced[0]?.reason).toBe('cierre')
+  })
+
+  it('leaves alone one bought on the cierre, which really does go later', () => {
+    const onTheDay = purchase({
+      id: 'cabify',
+      purchaseDate: new Date(2026, 10, 30),
+      cuotas: 1,
+      resumenShift: 1,
+    })
+    const scan = scanPlacements({
+      purchases: [onTheDay],
+      resumenes: placed(onTheDay, 1),
+      cards: [CARD_WITH_CIERRE],
+    })
+    expect(scan.misplaced).toEqual([])
+    expect(scan.unexplained).toEqual([])
+  })
+
+  it('shifts nothing on a card with no cierre loaded for that month', () => {
+    const noCierre: Card = { ...CARD_WITH_CIERRE, closings: {} }
+    const one = purchase({
+      id: 'x',
+      purchaseDate: new Date(2026, 10, 30),
+      cuotas: 1,
+      resumenShift: 0,
+    })
+    const scan = scanPlacements({
+      purchases: [one],
+      resumenes: placed(one, 0),
+      cards: [noCierre],
+    })
+    expect(scan.misplaced).toEqual([])
+  })
+
+  it('tells the two reasons apart', () => {
+    // Cuotas adrift from a consumo that is itself in the right month.
+    const adrift = purchase({
+      id: 'hbo',
+      purchaseDate: new Date(2026, 10, 15),
+      cuotas: 1,
+      resumenShift: 0,
+    })
+    const scan = scanPlacements({
+      purchases: [adrift],
+      resumenes: placed(adrift, 1),
+      cards: [CARD_WITH_CIERRE],
+    })
+    expect(scan.misplaced[0]?.reason).toBe('cuotas')
+    expect(scan.misplaced[0]?.actualShift).toBe(1)
+    expect(scan.misplaced[0]?.expectedShift).toBe(0)
+  })
+
+  it('still only looks at the consumo itself when there are no cards', () => {
+    const late = purchase({
+      id: 'swiss',
+      purchaseDate: new Date(2026, 10, 15),
+      cuotas: 1,
+      resumenShift: 1,
+    })
+    const scan = scanPlacements({
+      purchases: [late],
+      resumenes: placed(late, 1),
+    })
+    expect(scan.misplaced).toEqual([])
   })
 })

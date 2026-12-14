@@ -366,6 +366,7 @@ describe('repairing a consumo whose cuotas were left behind', () => {
       cardId: card.id,
       resumenCategoryId: RESUMEN_CATEGORY,
       actualShift: found!.actualShift,
+      correctShift: found!.expectedShift,
     })
 
     expect(await resumenAmount(db, right)).toBe(120000)
@@ -401,6 +402,7 @@ describe('repairing a consumo whose cuotas were left behind', () => {
       cardId: card.id,
       resumenCategoryId: RESUMEN_CATEGORY,
       actualShift: 0,
+      correctShift: 1,
     })
 
     const after = (
@@ -462,6 +464,7 @@ describe('repairing a consumo whose cuotas were left behind', () => {
         cardId: card.id,
         resumenCategoryId: RESUMEN_CATEGORY,
         actualShift: 0,
+        correctShift: 1,
       }),
     ).rejects.toThrow()
 
@@ -470,5 +473,76 @@ describe('repairing a consumo whose cuotas were left behind', () => {
       const snap = await getDoc(doc(context.firestore(), 'pendientes', wrong))
       expect(snap.data()?.estimated_amount).toBe(9000)
     })
+  })
+})
+
+// The other half, and the one she reported: the consumo and its cuotas
+// agree with each other, and both are in the Resumen after the one the
+// day it was bought puts it in. "Si se hicieron antes de que cierre el
+// resumen de noviembre para pagar en diciembre, no tienen que aparecer en
+// tarjetas." Repairing it rewrites the consumo as well as moving the
+// money.
+describe('a consumo in the wrong Resumen for the day it was bought', () => {
+  it('moves the money and rewrites the month the consumo names', async () => {
+    const db = appDb()
+    const card = await cardWithClosing(db)
+    // The 15th, well before the cierre on the 30th.
+    const bought = new Date(2026, 10, 15)
+
+    const purchase = await db.createCardPurchase({
+      householdId: HOUSEHOLD,
+      cardId: card.id,
+      categoryId: CATEGORY,
+      resumenCategoryId: RESUMEN_CATEGORY,
+      memberId: ME,
+      authorDisplayName: 'Ada',
+      name: 'Swiss Medical',
+      total: 1105156.62,
+      cuotas: 1,
+      purchaseDate: bought,
+      comments: '',
+      currency: 'ARS',
+      // Written as if the card had already closed, which for the 15th it
+      // had not.
+      resumenShift: 1,
+    })
+    expect(purchase.resumenShift).toBe(1)
+
+    const late = resumenIdsFor(card.id, 1105156.62, 1, bought, 1)[0]!
+    const right = resumenIdsFor(card.id, 1105156.62, 1, bought, 0)[0]!
+    expect(
+      (await db.getPendiente({ householdId: HOUSEHOLD, pendienteId: late }))
+        ?.estimatedAmount,
+    ).toBe(1105156.62)
+
+    await db.repairCardPurchasePlacement({
+      householdId: HOUSEHOLD,
+      purchaseId: purchase.id,
+      cardId: card.id,
+      resumenCategoryId: RESUMEN_CATEGORY,
+      actualShift: 1,
+      correctShift: 0,
+    })
+
+    // The money moved,
+    expect(
+      (await db.getPendiente({ householdId: HOUSEHOLD, pendienteId: right }))
+        ?.estimatedAmount,
+    ).toBe(1105156.62)
+    expect(
+      await db.getPendiente({ householdId: HOUSEHOLD, pendienteId: late }),
+    ).toBeNull()
+    // and the consumo now says the month the money is in, so the screens
+    // -- which work the Resumen out from the consumo, not from where the
+    // money sits -- show the line under it.
+    const after = (
+      await db.getCardPurchases({
+        householdId: HOUSEHOLD,
+        purchaseIds: [purchase.id],
+      })
+    )[0]!
+    expect(after.resumenShift).toBe(0)
+    expect(after.name).toBe('Swiss Medical')
+    expect(after.total).toBe(1105156.62)
   })
 })
