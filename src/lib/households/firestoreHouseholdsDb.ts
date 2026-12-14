@@ -1746,6 +1746,7 @@ export function createFirestoreHouseholdsDb(
                 purchaseDate: input.paymentDate,
                 comments: '',
                 currency: input.currency,
+                resumenShift: input.resumenShift,
                 createdAt,
                 paidResumenIds: [],
               },
@@ -2402,6 +2403,7 @@ export function createFirestoreHouseholdsDb(
               purchaseDate: input.purchaseDate,
               comments: input.comments,
               currency: input.currency,
+              resumenShift: input.resumenShift,
               createdAt,
               paidResumenIds: [],
             }
