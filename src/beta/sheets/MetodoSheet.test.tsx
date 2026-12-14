@@ -254,10 +254,9 @@ describe('telling a credit card what day it closes', () => {
     if (card === undefined) throw new Error('expected the card')
 
     open(it_, card)
-    const loaded = (await screen.findByText('Los cierres cargados'))
-      .parentElement
-    expect(loaded).not.toBeNull()
-    expect(loaded?.textContent).toMatch(/Octubre\b.*2026/)
-    expect(loaded?.textContent).toMatch(/29/)
+    // One line, said the way she says it: "29 de octubre de 2026".
+    expect(
+      await screen.findByText(/^29 de octubre de 2026$/),
+    ).toBeInTheDocument()
   })
 })

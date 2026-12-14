@@ -333,6 +333,12 @@ function monthOptions(): readonly {
 
 // What is already loaded, so a card being filled in month by month can be
 // checked at a glance instead of by opening each month in turn.
+//
+// One line each, and folded away: a card that has been kept up for a year
+// has twelve of these, and twelve boxed rows between the day field and
+// the save button is a wall. Per direct feedback: "asi directo 30 de
+// diciembre de 2026 (...) no tanta fila, y que sea un desplegable porque
+// imaginate esto después de un año."
 function LoadedClosings({
   closings,
 }: {
@@ -341,17 +347,20 @@ function LoadedClosings({
   const months = Object.keys(closings).sort().reverse()
   if (months.length === 0) return null
   return (
-    <div className="field">
-      <span className="flabel">Los cierres cargados</span>
-      <ul className="irows">
+    <details className="closings">
+      <summary>
+        Los cierres cargados
+        <span className="closings-count">{String(months.length)}</span>
+      </summary>
+      <ul>
         {months.map((at) => (
-          <li className="irow" key={at}>
-            <p className="irow-name">{formatMonthLabel(monthStartOf(at))}</p>
-            <p className="irow-amt">{String(closings[at])}</p>
+          <li key={at}>
+            {String(closings[at])} de{' '}
+            {formatMonthLabel(monthStartOf(at)).toLowerCase()}
           </li>
         ))}
       </ul>
-    </div>
+    </details>
   )
 }
 
