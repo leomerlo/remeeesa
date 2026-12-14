@@ -6,6 +6,12 @@ type MonthValue = {
   readonly monthStart: Date
   readonly monthEnd: Date
   readonly step: (months: number) => void
+  // Jump straight to the month a date falls in, for when somewhere else
+  // knows where you meant to go. Tarjetas uses it: a line of a Resumen
+  // belongs to the month it was bought in, which is rarely the month on
+  // screen, and walking there with the arrows means knowing the answer
+  // first. Clamped like step -- never past the month we are living in.
+  readonly goTo: (date: Date) => void
   // Already on the month we are living in. There is nothing after it.
   readonly atLatest: boolean
 }
@@ -48,6 +54,14 @@ export function MonthProvider({
           )
           return next.getTime() > startOfThisMonth().getTime() ? current : next
         })
+      },
+      goTo: (date) => {
+        const wanted = new Date(date.getFullYear(), date.getMonth(), 1)
+        setAnchor(
+          wanted.getTime() > startOfThisMonth().getTime()
+            ? startOfThisMonth()
+            : wanted,
+        )
       },
     }
   }, [anchor])

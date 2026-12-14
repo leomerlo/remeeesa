@@ -1,14 +1,25 @@
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CalendarClock, CreditCard, X } from 'lucide-react'
+import {
+  AlertTriangle,
+  CalendarClock,
+  ChevronRight,
+  CreditCard,
+  X,
+} from 'lucide-react'
 import { useState } from 'react'
 import type { ReactElement } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   closingMonthKey,
   cardsDueNextMonth,
   cardsDueNextMonthTotals,
   listResumenCuotas,
 } from '@/lib/cards'
-import type { Card as PaymentMethod, ResumenCuota } from '@/lib/cards'
+import type {
+  Card as PaymentMethod,
+  CardPurchase,
+  ResumenCuota,
+} from '@/lib/cards'
 import { fetchDolarBlue, usdToArs } from '@/lib/dolarBlue'
 import { readDolarBlueOverride } from '@/lib/dolarBlueOverride'
 
@@ -47,7 +58,8 @@ export function Tarjetas({
   readonly session: BetaSession
 }): ReactElement {
   const householdId = session.householdId ?? null
-  const { monthStart } = useMonth()
+  const { monthStart, goTo } = useMonth()
+  const navigate = useNavigate()
   const next = nextMonthOf(monthStart)
 
   const data = useQuery({
@@ -69,7 +81,34 @@ export function Tarjetas({
           listResumenCuotas({ db: session.db, householdId: id, resumen }),
         ),
       )
-      return { pendientes, cards, resumenes, cuotas }
+      // The cuentas behind the lines that came from one. A paid Pendiente
+      // is not in listPendientes -- that only ever returns what is still
+      // owed -- so the bill a consumo came from has to be asked for by
+      // id. It is wanted for one thing: a servicio is filed under the
+      // month it fell due, which is not always the month the bank
+      // charged it, and opening its line has to land on the right one.
+      const billIds = [
+        ...new Set(
+          cuotas
+            .flat()
+            .map(({ purchase }) => purchase.pendienteId)
+            .filter((id): id is string => id != null && id !== ''),
+        ),
+      ]
+      const bills = new Map(
+        (
+          await Promise.all(
+            billIds.map(async (pendienteId) => {
+              const bill = await session.db.getPendiente({
+                householdId: id,
+                pendienteId,
+              })
+              return bill === null ? null : ([pendienteId, bill] as const)
+            }),
+          )
+        ).filter((pair): pair is readonly [string, Pendiente] => pair !== null),
+      )
+      return { pendientes, cards, resumenes, cuotas, bills }
     },
   })
   const dolar = useQuery({
@@ -96,7 +135,30 @@ export function Tarjetas({
     )
   }
 
-  const { pendientes, cards, resumenes, cuotas } = data.data
+  const { pendientes, cards, resumenes, cuotas, bills } = data.data
+  // Where a line of a Resumen is actually kept, and going there.
+  //
+  // A consumo arrives at a card from one of two places, and the one it
+  // came from is written on it: a `pendienteId` means somebody paid a
+  // cuenta with the card, so it belongs to Servicios; without one it is
+  // plain shopping, which belongs to Gastos. Both keep it on their "Con
+  // tarjeta" side, and both show one month at a time -- so the month has
+  // to come along, or you land on the right screen looking at the wrong
+  // thirty days. A servicio is filed under the month it fell due, which
+  // is not always the month it was charged (hers fell due in December
+  // and was charged in November); shopping is filed under the day it was
+  // bought.
+  const openLine = (purchase: CardPurchase): void => {
+    // Which screen is the consumo's own answer, not the lookup's: a bill
+    // that could not be read is still a servicio, and sending it to
+    // Gastos would be sending it where it is deliberately not listed.
+    const fromBill = purchase.pendienteId != null && purchase.pendienteId !== ''
+    const bill = fromBill
+      ? bills.get(purchase.pendienteId as string)
+      : undefined
+    goTo(bill?.dueDate ?? purchase.purchaseDate)
+    void navigate(fromBill ? '/servicios?ver=tarjetas' : '/gastos?ver=tarjeta')
+  }
   // This screen says one thing: what the cards are going to ask for next
   // month, estimated. It briefly also showed what the month had already
   // handed them, and that is a figure about a month that has happened --
@@ -206,6 +268,7 @@ export function Tarjetas({
                     resumen={resumen}
                     lines={lines}
                     showCurrency={card.currency === 'BOTH'}
+                    onOpen={openLine}
                   />
                 ))
               )}
@@ -225,10 +288,13 @@ function Resumen({
   resumen,
   lines,
   showCurrency,
+  onOpen,
 }: {
   readonly resumen: Pendiente
   readonly lines: readonly ResumenCuota[]
   readonly showCurrency: boolean
+  // Takes a line to wherever that consumo is actually kept.
+  readonly onOpen: (purchase: CardPurchase) => void
 }): ReactElement {
   const currency = resumen.currency ?? DEFAULT_CURRENCY
   // Added up from the rows listed below it, not read off the Resumen's
@@ -263,8 +329,20 @@ function Resumen({
           Ya cargaron el resumen: {formatAmount(loaded, currency)}.
         </div>
       )}
+      {/* Every line opens. A Resumen is read to check it, and checking it
+          means going to the thing that made the line -- which lives on
+          another screen, in another month, and until now you had to know
+          which before you could look. Twice over in one afternoon: "aaaah
+          no encuentro ARBA", and then "lo que no encuentro es el ACA". */}
       {lines.map(({ purchase, cuota }) => (
-        <div className="cuota" key={`${purchase.id}-${String(cuota.number)}`}>
+        <button
+          className="cuota tap"
+          type="button"
+          key={`${purchase.id}-${String(cuota.number)}`}
+          onClick={() => {
+            onOpen(purchase)
+          }}
+        >
           <span className="cn">{purchase.name}</span>
           {/* The day it was bought, on every line. It used to say only
               the month, which is enough to give a statement some history
@@ -281,7 +359,8 @@ function Resumen({
             {formatDate(purchase.purchaseDate)}
           </span>
           <span className="ca">{formatAmount(cuota.amount, currency)}</span>
-        </div>
+          <ChevronRight className="cg" />
+        </button>
       ))}
     </div>
   )
