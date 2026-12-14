@@ -465,6 +465,20 @@ export type HouseholdsDb = {
     // lib/cards/closing.ts.
     readonly resumenShift: number
   }): Promise<CardPurchase>
+  // Moves a consumo's cuotas from where they actually are to where the
+  // consumo itself says they go, without changing the consumo. For a while
+  // the Firestore adapter wrote the two out of step, and an ordinary edit
+  // cannot undo it: an edit works out where the cuotas are from the
+  // document, which is the half that is right. actualShift is where they
+  // really are, read off the Resúmenes that list it -- see
+  // lib/cards/repair.ts. Same rejections as updateCardPurchase.
+  repairCardPurchasePlacement(input: {
+    readonly householdId: string
+    readonly purchaseId: string
+    readonly cardId: string
+    readonly resumenCategoryId: string
+    readonly actualShift: number
+  }): Promise<CardPurchase>
   // Same transaction and rejections as updateCardPurchase, with no cuotas
   // after.
   deleteCardPurchase(input: {

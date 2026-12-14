@@ -97,6 +97,7 @@ export const FIRESTORE_OPERATION_ACTIONS: Record<string, string> = {
   updateCardCurrency: 'cambiar la moneda de la tarjeta',
   createCardPurchase: 'guardar la compra con tarjeta',
   updateCardPurchase: 'guardar los cambios de la compra',
+  repairCardPurchasePlacement: 'reacomodar las cuotas de la compra',
   deleteCardPurchase: 'eliminar la compra',
   listCardPurchasesInMonth: 'cargar las compras con tarjeta',
   getCardPurchases: 'cargar las compras del resumen',

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing'
 import type { RulesTestEnvironment } from '@firebase/rules-unit-testing'
-import { doc, setDoc, Timestamp } from 'firebase/firestore'
+import { doc, getDoc, setDoc, updateDoc, Timestamp } from 'firebase/firestore'
 import type { Firestore } from 'firebase/firestore'
 import {
   afterAll,
@@ -13,6 +13,7 @@ import {
   vi,
 } from 'vitest'
 import { cuotasOf, resumenIdFor } from '@/lib/cards/cuotas'
+import { misplacementOf, placementFrom } from '@/lib/cards/repair'
 import { createFirestoreHouseholdsDb } from './firestoreHouseholdsDb'
 import type { HouseholdsDb } from './types'
 
@@ -281,5 +282,193 @@ describe('cuotas land in the Resumen the purchase points at', () => {
       resumenIdsFor(card.id, 9000, 2, PURCHASE_DATE, 1),
       resumenIdsWithoutShift(card.id, 9000, 2, PURCHASE_DATE),
     )
+  })
+})
+
+// What the repair is for: the consumos the broken write paths already
+// wrote. The document names one Resumen, the money sits in another -- and
+// an ordinary edit cannot move it back, because an edit works out where the
+// cuotas are from the document, which is the half that is right.
+describe('repairing a consumo whose cuotas were left behind', () => {
+  // Writes exactly the state the bug left: cuotas placed unshifted, the
+  // document saying they are shifted. Rules off, because this is the
+  // fixture -- the app can no longer produce it.
+  async function leaveCuotasBehind(purchaseId: string) {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), 'card_purchases', purchaseId), {
+        resumen_shift: 1,
+      })
+    })
+  }
+
+  async function resumenAmount(
+    db: HouseholdsDb,
+    id: string,
+  ): Promise<number | null> {
+    const resumen = await db.getPendiente({
+      householdId: HOUSEHOLD,
+      pendienteId: id,
+    })
+    return resumen?.estimatedAmount ?? null
+  }
+
+  it('moves the money to the month the consumo names', async () => {
+    const db = appDb()
+    const card = await cardWithClosing(db)
+
+    const purchase = await db.createCardPurchase({
+      householdId: HOUSEHOLD,
+      cardId: card.id,
+      categoryId: CATEGORY,
+      resumenCategoryId: RESUMEN_CATEGORY,
+      memberId: ME,
+      authorDisplayName: 'Ada',
+      name: 'Swiss Medical',
+      total: 120000,
+      cuotas: 1,
+      purchaseDate: PURCHASE_DATE,
+      comments: '',
+      currency: 'ARS',
+      resumenShift: 0,
+    })
+    await leaveCuotasBehind(purchase.id)
+
+    const wrong = resumenIdsFor(card.id, 120000, 1, PURCHASE_DATE, 0)[0]!
+    const right = resumenIdsFor(card.id, 120000, 1, PURCHASE_DATE, 1)[0]!
+    expect(await resumenAmount(db, wrong)).toBe(120000)
+    expect(await resumenAmount(db, right)).toBeNull()
+
+    // What the screen does: read where the cuotas are, off the Resúmenes.
+    const stored = (
+      await db.getCardPurchases({
+        householdId: HOUSEHOLD,
+        purchaseIds: [purchase.id],
+      })
+    )[0]!
+    const placement = placementFrom(purchase.id, [
+      {
+        id: wrong,
+        purchaseIds: (
+          await db.getPendiente({
+            householdId: HOUSEHOLD,
+            pendienteId: wrong,
+          })
+        )?.purchaseIds,
+      },
+    ])
+    const found = misplacementOf(stored, placement)
+    expect(found?.actualShift).toBe(0)
+    expect(found?.expectedShift).toBe(1)
+
+    await db.repairCardPurchasePlacement({
+      householdId: HOUSEHOLD,
+      purchaseId: purchase.id,
+      cardId: card.id,
+      resumenCategoryId: RESUMEN_CATEGORY,
+      actualShift: found!.actualShift,
+    })
+
+    expect(await resumenAmount(db, right)).toBe(120000)
+    // The Resumen it left had nothing else in it, so it is gone rather
+    // than sitting there at zero.
+    expect(await resumenAmount(db, wrong)).toBeNull()
+  })
+
+  it('leaves the consumo itself untouched', async () => {
+    const db = appDb()
+    const card = await cardWithClosing(db)
+
+    const purchase = await db.createCardPurchase({
+      householdId: HOUSEHOLD,
+      cardId: card.id,
+      categoryId: CATEGORY,
+      resumenCategoryId: RESUMEN_CATEGORY,
+      memberId: ME,
+      authorDisplayName: 'Ada',
+      name: 'Bazar',
+      total: 43100,
+      cuotas: 3,
+      purchaseDate: PURCHASE_DATE,
+      comments: '',
+      currency: 'ARS',
+      resumenShift: 0,
+    })
+    await leaveCuotasBehind(purchase.id)
+
+    await db.repairCardPurchasePlacement({
+      householdId: HOUSEHOLD,
+      purchaseId: purchase.id,
+      cardId: card.id,
+      resumenCategoryId: RESUMEN_CATEGORY,
+      actualShift: 0,
+    })
+
+    const after = (
+      await db.getCardPurchases({
+        householdId: HOUSEHOLD,
+        purchaseIds: [purchase.id],
+      })
+    )[0]!
+    expect(after.name).toBe('Bazar')
+    expect(after.total).toBe(43100)
+    expect(after.cuotas).toBe(3)
+    expect(after.resumenShift).toBe(1)
+    // The same day; the adapter stores expense dates at midday, so the
+    // instants differ by twelve hours and only the date is meaningful.
+    expect(after.purchaseDate.getFullYear()).toBe(PURCHASE_DATE.getFullYear())
+    expect(after.purchaseDate.getMonth()).toBe(PURCHASE_DATE.getMonth())
+    expect(after.purchaseDate.getDate()).toBe(PURCHASE_DATE.getDate())
+
+    // And the cuotas are where the document says, in no earlier month.
+    await assertCuotasLandedOn(
+      db,
+      resumenIdsFor(card.id, 43100, 3, PURCHASE_DATE, 1),
+      resumenIdsWithoutShift(card.id, 43100, 3, PURCHASE_DATE),
+    )
+  })
+
+  it('refuses to touch cuotas in a Resumen already paid', async () => {
+    const db = appDb()
+    const card = await cardWithClosing(db)
+
+    const purchase = await db.createCardPurchase({
+      householdId: HOUSEHOLD,
+      cardId: card.id,
+      categoryId: CATEGORY,
+      resumenCategoryId: RESUMEN_CATEGORY,
+      memberId: ME,
+      authorDisplayName: 'Ada',
+      name: 'Cabify',
+      total: 9000,
+      cuotas: 1,
+      purchaseDate: PURCHASE_DATE,
+      comments: '',
+      currency: 'ARS',
+      resumenShift: 0,
+    })
+    await leaveCuotasBehind(purchase.id)
+
+    const wrong = resumenIdsFor(card.id, 9000, 1, PURCHASE_DATE, 0)[0]!
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), 'pendientes', wrong), {
+        status: 'paid',
+      })
+    })
+
+    await expect(
+      db.repairCardPurchasePlacement({
+        householdId: HOUSEHOLD,
+        purchaseId: purchase.id,
+        cardId: card.id,
+        resumenCategoryId: RESUMEN_CATEGORY,
+        actualShift: 0,
+      }),
+    ).rejects.toThrow()
+
+    // Nothing moved: a paid Resumen is money already out the door.
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const snap = await getDoc(doc(context.firestore(), 'pendientes', wrong))
+      expect(snap.data()?.estimated_amount).toBe(9000)
+    })
   })
 })

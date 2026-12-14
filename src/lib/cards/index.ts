@@ -58,3 +58,11 @@ export {
   resumenMonthStart,
   updateCardPurchase,
 } from './purchases'
+export type { Misplacement, Placement, Scan } from './repair'
+export {
+  isUnexplained,
+  misplacementOf,
+  placementFrom,
+  repairChanges,
+  scanPlacements,
+} from './repair'
