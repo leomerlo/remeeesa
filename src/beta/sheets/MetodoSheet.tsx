@@ -5,8 +5,8 @@ import type {
   CardBrand,
   PaymentMethodKind,
 } from '@/lib/cards'
+import type { ClosingMonth } from '@/lib/cards'
 import {
-  closingDayFor,
   closingMonthKey,
   createCard,
   daysInMonth,
@@ -14,6 +14,7 @@ import {
   setCardClosingDay,
   updateCard,
 } from '@/lib/cards'
+import { formatMonthLabel } from '@/lib/format'
 import type { CardCurrency } from '@/lib/money'
 import { CardBrandMark } from '../CardBrandMark'
 import { DangerAction, Sheet, SheetFoot } from '../Sheet'
@@ -54,15 +55,28 @@ export function MetodoSheet({
   const [currency, setCurrency] = useState<CardCurrency>(
     method?.currency ?? 'ARS',
   )
-  // The cierre in force this month, which is the one the household is
-  // looking at. '' is "todavía no sé", which leaves the card placing its
-  // purchases the way it always did.
-  const thisMonth = closingMonthKey(new Date())
-  const [closingDay, setClosingDay] = useState(() => {
-    const day =
-      method === null ? null : closingDayFor(method.closings, thisMonth)
-    return day === null ? '' : String(day)
-  })
+  // Which month's cierre is being loaded.
+  //
+  // It used to be this month and only this month, because a cierre
+  // carries forward and setting the current one is all a household needs
+  // from here on. That left no way to say what a past month did -- and
+  // the day moves, so a card that closed the 27th in August, the 29th in
+  // October and the 26th in November cannot be described by one number.
+  // Per direct feedback: "yo no puedo volver atrás en la interfaz y
+  // cargar por mes, solo cargo el mes que está."
+  const [month, setMonth] = useState<ClosingMonth>(() =>
+    closingMonthKey(new Date()),
+  )
+  // The day set *for that month itself*, not the one it inherits: this
+  // field is what that month says, and an empty one means it says nothing
+  // and goes on using the month before it.
+  const [closingDay, setClosingDay] = useState(() =>
+    dayWrittenFor(method, closingMonthKey(new Date())),
+  )
+  const pickMonth = (next: string): void => {
+    setMonth(next)
+    setClosingDay(dayWrittenFor(method, next))
+  }
   // What setting it moved, shown instead of closing: a consumo changing
   // Resumen is the household's money moving month, and it should not
   // happen behind their back.
@@ -100,14 +114,13 @@ export function MetodoSheet({
   // wrong side of the cierre into the next Resumen.
   const saveClosing = async (cardId: string): Promise<void> => {
     if (kind !== 'credito' || closingDay === '') return
-    const was =
-      method === null ? null : closingDayFor(method.closings, thisMonth)
-    if (was === Number(closingDay)) return
+    if (dayWrittenFor(method, month) === closingDay) return
     const result = await setCardClosingDay({
       db: session.db,
       householdId,
       cardId,
       day: Number(closingDay),
+      month,
     })
     if (result.moved.length > 0 || result.locked.length > 0) {
       reported.current = true
@@ -229,13 +242,23 @@ export function MetodoSheet({
         }
       />
       {kind === 'credito' ? (
-        <SelectField
-          label="Qué día cierra el resumen"
-          value={closingDay}
-          onChange={setClosingDay}
-          options={closingDayOptions(closingDay)}
-          hint="Lo que compren ese día o después entra en el resumen siguiente. Queda puesto para los meses que vienen; si un mes cierra otro día, lo cambiás acá."
-        />
+        <>
+          <SelectField
+            label="De qué mes es el cierre"
+            value={month}
+            onChange={pickMonth}
+            options={monthOptions()}
+            hint="Podés cargar un mes que ya pasó: el resumen del banco dice qué día cerró cada uno."
+          />
+          <SelectField
+            label="Qué día cerró el resumen"
+            value={closingDay}
+            onChange={setClosingDay}
+            options={closingDayOptions(month, closingDay)}
+            hint="Lo que compren ese día o después entra en el resumen siguiente. Queda puesto para los meses que siguen, hasta que carguen otro."
+          />
+          <LoadedClosings closings={method?.closings ?? {}} />
+        </>
       ) : null}
       {moved === null ? null : (
         <p className="fnote" role="status">
@@ -278,7 +301,61 @@ export function MetodoSheet({
   )
 }
 
-// The days this month actually has, as bare numbers.
+// The day written down for that month itself, as the field holds it.
+// Empty when the month has none of its own, even where it inherits one:
+// what this field edits is the month's own entry.
+function dayWrittenFor(
+  method: PaymentMethod | null,
+  month: ClosingMonth,
+): string {
+  const day = method?.closings[month]
+  return day === undefined ? '' : String(day)
+}
+
+function monthStartOf(month: ClosingMonth): Date {
+  const [year, index] = month.split('-').map(Number)
+  return new Date(year ?? 2000, (index ?? 1) - 1, 1)
+}
+
+// This month and the eleven before it. A household reconciling a card is
+// working off the statements it has, and a year of them is more than any
+// of those cover.
+function monthOptions(): readonly {
+  readonly value: string
+  readonly label: string
+}[] {
+  const now = new Date()
+  return Array.from({ length: 12 }, (_, back) => {
+    const at = new Date(now.getFullYear(), now.getMonth() - back, 1)
+    return { value: closingMonthKey(at), label: formatMonthLabel(at) }
+  })
+}
+
+// What is already loaded, so a card being filled in month by month can be
+// checked at a glance instead of by opening each month in turn.
+function LoadedClosings({
+  closings,
+}: {
+  readonly closings: Readonly<Record<string, number>>
+}): ReactElement | null {
+  const months = Object.keys(closings).sort().reverse()
+  if (months.length === 0) return null
+  return (
+    <div className="field">
+      <span className="flabel">Los cierres cargados</span>
+      <ul className="irows">
+        {months.map((at) => (
+          <li className="irow" key={at}>
+            <p className="irow-name">{formatMonthLabel(monthStartOf(at))}</p>
+            <p className="irow-amt">{String(closings[at])}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+// The days that month actually has, as bare numbers.
 //
 // It used to offer 1 to 28 with an "El" in front of each. Per direct
 // feedback: "llega hasta el 28, tiene que tener todos los días máximos de
@@ -287,11 +364,12 @@ export function MetodoSheet({
 // does not reach is kept on the list, so changing a card's name in
 // February never silently drops a cierre set on the 31st.
 function closingDayOptions(
+  month: ClosingMonth,
   current: string,
 ): readonly { readonly value: string; readonly label: string }[] {
   const saved = Number(current)
   const last = Math.max(
-    daysInMonth(new Date()),
+    daysInMonth(monthStartOf(month)),
     Number.isInteger(saved) ? saved : 0,
   )
   return [
