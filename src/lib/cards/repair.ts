@@ -1,6 +1,7 @@
+import { closingShift } from './closing'
 import { cuotasOf, resumenChanges, resumenIdFor } from './cuotas'
 import type { ResumenChange } from './cuotas'
-import type { CardPurchase } from './types'
+import type { Card, CardPurchase } from './types'
 
 // Finding consumos whose cuotas are not where the consumo says they are.
 //
@@ -51,8 +52,18 @@ export type Misplacement = {
   readonly purchase: CardPurchase
   // The shift the cuotas were actually written with.
   readonly actualShift: number
-  // The shift the document asks for, which is where they belong.
+  // What the consumo itself says, which is what every screen shows -- the
+  // Resumen a line appears under is worked out from this, not from where
+  // the money sits.
+  readonly storedShift: number
+  // Where both belong.
   readonly expectedShift: number
+  // Why it is listed. 'cuotas' -- the money is in a different Resumen
+  // from the one the consumo names, which is the bug two write paths had.
+  // 'cierre' -- both agree with each other and neither agrees with the
+  // day it was bought against the card's cierre, which is what loading a
+  // cierre was meant to fix and could not while that bug was live.
+  readonly reason: 'cuotas' | 'cierre'
 }
 
 // Null when the consumo is where it says it is, or when its cuotas are
@@ -62,17 +73,43 @@ export type Misplacement = {
 export function misplacementOf(
   purchase: CardPurchase,
   placement: Placement,
+  // Where the day it was bought says it goes, worked out from the card's
+  // cierre. Absent means take the consumo's own word for it, which only
+  // catches cuotas that drifted away from their consumo.
+  correctShift?: number,
 ): Misplacement | null {
-  const expectedShift = purchase.resumenShift ?? 0
-  const expected = resumenIdsFor(purchase, expectedShift)
-  if (sameIds(expected, placement.resumenIds)) {
+  const storedShift = purchase.resumenShift ?? 0
+  const expectedShift = correctShift ?? storedShift
+  // Which shift the money is actually sitting at, if a single one explains
+  // it. Null means its cuotas are scattered in a way no offset explains,
+  // and nothing here will move them.
+  const actualShift = shiftBehind(purchase, placement)
+  if (actualShift === null) return null
+  if (actualShift === expectedShift && storedShift === expectedShift) {
     return null
   }
-  for (const offset of SEARCHED_SHIFTS) {
-    const candidate = expectedShift + offset
-    if (candidate === expectedShift) continue
+  return {
+    purchase,
+    actualShift,
+    storedShift,
+    expectedShift,
+    // The money is where the consumo says it is, so the two agree with
+    // each other and only the cierre disagrees with both.
+    reason: actualShift === storedShift ? 'cierre' : 'cuotas',
+  }
+}
+
+// The shift whose months are exactly the ones the Resúmenes list this
+// consumo under.
+function shiftBehind(
+  purchase: CardPurchase,
+  placement: Placement,
+): number | null {
+  const storedShift = purchase.resumenShift ?? 0
+  for (const offset of [0, ...SEARCHED_SHIFTS]) {
+    const candidate = storedShift + offset
     if (sameIds(resumenIdsFor(purchase, candidate), placement.resumenIds)) {
-      return { purchase, actualShift: candidate, expectedShift }
+      return candidate
     }
   }
   return null
@@ -85,9 +122,7 @@ export function isUnexplained(
   purchase: CardPurchase,
   placement: Placement,
 ): boolean {
-  const expected = resumenIdsFor(purchase, purchase.resumenShift ?? 0)
-  if (sameIds(expected, placement.resumenIds)) return false
-  return misplacementOf(purchase, placement) === null
+  return shiftBehind(purchase, placement) === null
 }
 
 // What moving the cuotas back costs each Resumen -- the same shape an edit
@@ -144,11 +179,23 @@ export function scanPlacements(input: {
     readonly id: string
     readonly purchaseIds?: readonly string[] | undefined
   }[]
+  // The cards, for their cierres. Without them a consumo is only checked
+  // against its own word, which misses the whole second half: a consumo
+  // sitting in the Resumen after the one the day it was bought puts it in.
+  // A card with no cierre loaded for that month shifts nothing, which is
+  // what the app did before cierres existed.
+  readonly cards?: readonly Card[]
 }): Scan {
   const misplaced: Misplacement[] = []
   const locked: CardPurchase[] = []
   const unexplained: CardPurchase[] = []
+  const byId = new Map((input.cards ?? []).map((card) => [card.id, card]))
   for (const purchase of input.purchases) {
+    const card = byId.get(purchase.cardId)
+    const correctShift =
+      card === undefined
+        ? undefined
+        : closingShift(card.closings, purchase.purchaseDate)
     const pending = placementFrom(purchase.id, input.resumenes)
     // A paid Resumen is not in the list the screen reads, so without this a
     // consumo with a cuota in one looks scattered when it is simply half
@@ -158,7 +205,7 @@ export function scanPlacements(input: {
         ...new Set([...pending.resumenIds, ...purchase.paidResumenIds]),
       ],
     }
-    const found = misplacementOf(purchase, placement)
+    const found = misplacementOf(purchase, placement, correctShift)
     if (found === null) {
       if (isUnexplained(purchase, placement)) unexplained.push(purchase)
       continue

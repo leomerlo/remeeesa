@@ -11,6 +11,7 @@ import { DEMO_SCENARIOS, DEMO_USER_ID, seedDemoHousehold } from '@/demo/seed'
 import type { DemoScenario } from '@/demo/seed'
 import { createMemoryHouseholdsDb } from '@/test/memoryHouseholdsDb'
 import {
+  cardBillTotals,
   cardCategoryIds,
   categoryMovements,
   cuotaInMonth,
@@ -1387,5 +1388,79 @@ describe('the beta says the same month on every screen', () => {
     )
     // ...and still on it once it is paid.
     expect(homeFigures(settled).cardBills).toEqual(homeFigures(owing).cardBills)
+  })
+})
+
+// Two figures that used to be guarded only by the ring on Inicio. The
+// ring came out -- "saquemos este bloque porque la verdad que por ahora
+// no está mostrando data tan fiable" -- so the arithmetic behind it is
+// held here instead of disappearing with the drawing.
+describe('what the ring on Inicio used to show', () => {
+  const MONTH = new Date(2026, 8, 1)
+  const MONTH_END = new Date(2026, 8, 30, 23, 59, 59)
+  const TARJETAS: Category = {
+    id: 'cat-tarjetas',
+    householdId: 'h',
+    name: 'Tarjetas de Crédito',
+    color: '#4e4c56',
+    monthlyBudget: 0,
+    createdAt: new Date(2026, 0, 1),
+  }
+
+  function bill(overrides: Partial<Pendiente>): Pendiente {
+    return {
+      id: 'bill',
+      householdId: 'h',
+      categoryId: TARJETAS.id,
+      name: 'Visa septiembre',
+      dueDate: new Date(2026, 8, 15, 12),
+      expectedAmount: 120_000,
+      paidSoFar: 0,
+      recurring: false,
+      autoDebit: false,
+      status: 'pending',
+      paidExpenseId: null,
+      paidAt: null,
+      createdAt: new Date(2026, 7, 1),
+      currency: 'ARS',
+      ...overrides,
+    } as Pendiente
+  }
+
+  it('counts the statement somebody wrote down, once', () => {
+    const totals = cardBillTotals({
+      pendientes: [bill({})],
+      categories: [TARJETAS],
+      monthStart: MONTH,
+      monthEnd: MONTH_END,
+    })
+    expect(totals).toEqual([{ currency: 'ARS', total: 120_000 }])
+  })
+
+  it('counts a statement already paid, which the month still owed', () => {
+    const totals = cardBillTotals({
+      pendientes: [],
+      settled: [bill({ status: 'paid', paidAt: new Date(2026, 8, 16, 12) })],
+      categories: [TARJETAS],
+      monthStart: MONTH,
+      monthEnd: MONTH_END,
+    })
+    expect(totals).toEqual([{ currency: 'ARS', total: 120_000 }])
+  })
+
+  it('keeps the two currencies apart, pesos first', () => {
+    const totals = cardBillTotals({
+      pendientes: [
+        bill({ id: 'ars' }),
+        bill({ id: 'usd', currency: 'USD', expectedAmount: 300 }),
+      ],
+      categories: [TARJETAS],
+      monthStart: MONTH,
+      monthEnd: MONTH_END,
+    })
+    expect(totals).toEqual([
+      { currency: 'ARS', total: 120_000 },
+      { currency: 'USD', total: 300 },
+    ])
   })
 })

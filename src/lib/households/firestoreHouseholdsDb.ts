@@ -2509,10 +2509,11 @@ export function createFirestoreHouseholdsDb(
               tx,
               householdId: input.householdId,
               purchaseId: input.purchaseId,
-              // The consumo itself does not change: only its cuotas move,
-              // from where they are to where it has always said they go.
+              // Where it belongs: usually what the consumo already says,
+              // so only its cuotas move. When the cierre says otherwise
+              // the consumo is rewritten too, below.
               after: (stored) => ({
-                purchase: stored,
+                purchase: { ...stored, resumenShift: input.correctShift },
                 cardName,
                 resumenCategoryId: input.resumenCategoryId,
               }),
@@ -2524,6 +2525,12 @@ export function createFirestoreHouseholdsDb(
             if (repaired === null) {
               throw new CardPurchaseNotFoundError()
             }
+            // Nothing else about the consumo changes -- not its name, its
+            // total, its cuotas or its date. Only which Resumen it says
+            // it belongs to.
+            tx.update(doc(firestore, 'card_purchases', input.purchaseId), {
+              resumen_shift: input.correctShift,
+            })
             return repaired
           })
         },

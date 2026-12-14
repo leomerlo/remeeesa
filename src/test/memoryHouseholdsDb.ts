@@ -1039,7 +1039,11 @@ function dbForUser(state: MemoryState, userId: string): HouseholdsDb {
         ...stored,
         resumenShift: input.actualShift,
       }
-      moveCuotas(state, actual, stored, (monthStart, cents, currency) => ({
+      const correct: CardPurchase = {
+        ...stored,
+        resumenShift: input.correctShift,
+      }
+      moveCuotas(state, actual, correct, (monthStart, cents, currency) => ({
         id: resumenIdFor(card.id, monthStart, currency),
         householdId: input.householdId,
         categoryId: input.resumenCategoryId,
@@ -1061,7 +1065,8 @@ function dbForUser(state: MemoryState, userId: string): HouseholdsDb {
         currency,
         purchaseIds: [stored.id],
       }))
-      return stored
+      state.cardPurchases.set(correct.id, correct)
+      return correct
     },
     async deleteCardPurchase(input) {
       assertMemberOf(state, userId, input.householdId)

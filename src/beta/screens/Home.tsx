@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query'
 import {
   ArrowRight,
   CalendarClock,
-  ChartPie,
   Plus,
   ReceiptText,
   CalendarDays,
@@ -21,12 +20,7 @@ import type { Expense } from '@/lib/expenses'
 import type { CardPurchase } from '@/lib/cards'
 import type { Pendiente } from '@/lib/pendientes'
 import { Figure } from '../Figure'
-import {
-  cardCategoryIds,
-  categoryMovements,
-  homeFigures,
-  sumIn,
-} from '../figures'
+import { cardCategoryIds, homeFigures, sumIn } from '../figures'
 import type { HomeFigures } from '../figures'
 import { HomeSkeleton, Skel } from '../Skeleton'
 import { MonthPager } from '../MonthPager'
@@ -34,7 +28,6 @@ import { useMonth } from '../MonthContext'
 import {
   AlertCard,
   BillRow,
-  Donut,
   ExpenseRow,
   ProjectionLink,
   PurchaseRow,
@@ -43,7 +36,6 @@ import { formatCurrency, monthName } from '../format'
 import type { BetaSession } from '../data'
 import { GastoSheet } from '../sheets/GastoSheet'
 import { ServicioSheet } from '../sheets/ServicioSheet'
-import { CategoriaMesSheet } from '../sheets/CategoriaMesSheet'
 import { PresupuestoSheet } from '../sheets/PresupuestoSheet'
 import { LoadFailed } from './Gastos'
 
@@ -74,7 +66,6 @@ export function Home({
   const [adding, setAdding] = useState<'gasto' | 'servicio' | null>(null)
   // The category whose month is open: tapping a slice of the ring shows
   // what it is made of.
-  const [openCategory, setOpenCategory] = useState<string | null>(null)
   const householdId = session.householdId ?? null
   const now = new Date()
   const { monthStart, monthEnd } = useMonth()
@@ -233,6 +224,8 @@ export function Home({
     cards,
     bills,
     late,
+    // Only to decide whether Inicio offers the way through to Categorías:
+    // a button into a screen with nothing on it is not a next step.
     byCategory,
     cardBills,
   } = figures
@@ -592,30 +585,20 @@ export function Home({
         </div>
       </div>
 
+      {/* The month's split by category used to be drawn here, ring and
+          all. Taken out at her request -- "saquemos este bloque porque la
+          verdad que por ahora no está mostrando data tan fiable": it adds
+          up gastos, servicios still to pay and card purchases, so a
+          consumo in the wrong month moved a slice, and a figure nobody
+          can check is worse than no figure. The breakdown itself lives on
+          in Categorías, which is a screen about one month's categories
+          and says where each number comes from. */}
       <div className="band">
-        {byCategory.length === 0 && cardBills.length === 0 ? (
-          <div className="card empty">
-            <span className="orb" aria-hidden="true">
-              <ChartPie />
-            </span>
-            <h3>Todavía no hay nada para repartir</h3>
-            <p>
-              Cuando haya gastos anotados, acá se reparte el total del mes por
-              categoría.
-            </p>
-          </div>
-        ) : (
-          <>
-            <Donut
-              rows={byCategory}
-              cardBills={cardBills}
-              onPick={setOpenCategory}
-            />
-            <Link className="btn btn-secondary btn-wide" to="/categorias">
-              <ArrowRight />
-              Ver por categoría
-            </Link>
-          </>
+        {byCategory.length === 0 && cardBills.length === 0 ? null : (
+          <Link className="btn btn-secondary btn-wide" to="/categorias">
+            <ArrowRight />
+            Ver por categoría
+          </Link>
         )}
       </div>
 
@@ -684,30 +667,6 @@ export function Home({
         household={household}
         monthStart={monthStart}
       />
-      {/* What a slice is made of. Built from categoryMovements, which
-          reads the same three lists the slice itself is made of, so the
-          rows here always add up to the figure there. */}
-      {openCategory === null ? null : (
-        <CategoriaMesSheet
-          open
-          onClose={() => setOpenCategory(null)}
-          name={
-            categories.find((one) => one.id === openCategory)?.name ??
-            'Sin categoría'
-          }
-          monthStart={monthStart}
-          movements={categoryMovements({
-            categoryId: openCategory,
-            expenses,
-            purchases: cuotas,
-            pendientes,
-            categories,
-            methods,
-            monthStart,
-            monthEnd,
-          })}
-        />
-      )}
     </>
   )
 }

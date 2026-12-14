@@ -18,6 +18,7 @@ import { CardBrandMark } from '../CardBrandMark'
 import { ListSkeleton, NameSkel } from '../Skeleton'
 import { Figure } from '../Figure'
 import { useMonth } from '../MonthContext'
+import { formatDate } from '@/lib/format'
 import { formatAmount, formatCurrency, formatPesos, monthName } from '../format'
 import type { BetaSession } from '../data'
 import { LoadFailed, Title } from './Gastos'
@@ -265,17 +266,19 @@ function Resumen({
       {lines.map(({ purchase, cuota }) => (
         <div className="cuota" key={`${purchase.id}-${String(cuota.number)}`}>
           <span className="cn">{purchase.name}</span>
-          {/* Which month the purchase was made in, on every line. Without
-              it a statement is a list of names with no history, and the
-              screen had to carry a second list of the month's own
-              purchases to supply it -- two lists that, for a purchase in
-              one payment, said the same number twice. */}
+          {/* The day it was bought, on every line. It used to say only
+              the month, which is enough to give a statement some history
+              but not enough to check it: what decides which Resumen a
+              consumo lands in is the day against the card's cierre, so a
+              line in the wrong month cannot be told apart from a right
+              one without it. Her words: "es simplemente comparar la fecha
+              y ver en qué tienen que entrar". */}
           <span className="cm">
             {purchase.cuotas === 1
               ? 'Un solo pago'
               : `Cuota ${String(cuota.number)} de ${String(purchase.cuotas)}`}
-            {' · compra de '}
-            {monthName(purchase.purchaseDate)}
+            {' · '}
+            {formatDate(purchase.purchaseDate)}
           </span>
           <span className="ca">{formatAmount(cuota.amount, currency)}</span>
         </div>
