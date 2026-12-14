@@ -1638,6 +1638,11 @@ export function createFirestoreHouseholdsDb(
               total: input.finalAmount,
               cuotas: input.cuotas,
               purchaseDate: input.paymentDate,
+              // The same shift the purchase is written with, below. Left
+              // out, the consumo said it belonged to one Resumen and its
+              // cuotas were put in another, a month earlier -- so the line
+              // vanished from the statement that held the money.
+              resumenShift: input.resumenShift,
             }).map((cuota) => ({
               ...cuota,
               ref: doc(
@@ -2438,6 +2443,13 @@ export function createFirestoreHouseholdsDb(
                   purchaseDate: input.purchaseDate,
                   comments: input.comments,
                   currency: input.currency,
+                  // Spreading `before` kept the old one, so resumenChanges
+                  // moved the cuotas by the shift the purchase used to
+                  // have while the document was written with the new one.
+                  // That is the path the cierre re-places purchases
+                  // through, which is why telling the app what day a card
+                  // closed moved nothing in production.
+                  resumenShift: input.resumenShift,
                 },
                 cardName,
                 resumenCategoryId: input.resumenCategoryId,
