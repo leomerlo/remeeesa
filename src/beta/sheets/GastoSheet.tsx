@@ -127,7 +127,18 @@ export function draftFromExpense(
   }
 }
 
-export function draftFromPurchase(purchase: CardPurchase): GastoDraft {
+// A consumo's own answers. The two switches belong to the cuenta behind
+// it, when there is one -- a consumo carries no "todos los meses" of its
+// own -- so a caller that knows the cuenta hands it over.
+//
+// Without it they came up off, and saving a servicio's consumo from a
+// Resumen turned "todos los meses" off on a cuenta that had it on: the
+// servicio quietly became a one-off. The form has to show what the cuenta
+// actually says before it is allowed to write it back.
+export function draftFromPurchase(
+  purchase: CardPurchase,
+  bill: Pendiente | null = null,
+): GastoDraft {
   return {
     name: purchase.name,
     amount: String(purchase.total),
@@ -138,8 +149,8 @@ export function draftFromPurchase(purchase: CardPurchase): GastoDraft {
     methodId: purchase.cardId,
     cuotas: String(purchase.cuotas),
     comments: purchase.comments,
-    recurring: false,
-    autoDebit: false,
+    recurring: bill?.recurring ?? false,
+    autoDebit: bill?.autoDebit ?? false,
     paid: true,
   }
 }
@@ -151,6 +162,7 @@ export function GastoSheet({
   expense,
   purchase = null,
   billId: linkedBillId = null,
+  bill = null,
   categories,
   methods,
   today,
@@ -168,6 +180,11 @@ export function GastoSheet({
   // "todos los meses" on it wrote a second bill beside the one that was
   // already there: "lo paso a tarjeta y se me duplicó".
   readonly billId?: string | null
+  // And the bill itself, when the screen has it. Only its two switches
+  // are read from it -- everything else on a settled cuenta is the
+  // payment's to say -- but they cannot be guessed, and guessing them
+  // wrong rewrites the cuenta.
+  readonly bill?: Pendiente | null
   // Set when what is being edited is a consumo on a credit card rather than
   // a gasto. It is the same form -- a consumo is a gasto that has not
   // happened to the month yet -- so the fields, the validation and the lock
@@ -180,7 +197,7 @@ export function GastoSheet({
   const [draft, setDraft] = useState<GastoDraft>(() =>
     purchase === null
       ? draftFromExpense(expense, categories[0]?.id ?? '', today)
-      : draftFromPurchase(purchase),
+      : draftFromPurchase(purchase, bill),
   )
   const save = useSave(onClose)
   const set = <K extends keyof GastoDraft>(
@@ -432,6 +449,33 @@ export function GastoSheet({
           // Per direct feedback: "le puse todos los meses, y no se pasa a
           // servicios".
           await editExpense(expense.id, draft.recurring)
+        } else if (purchase !== null) {
+          // The consumo of a cuenta paid with the card.
+          //
+          // Only the two switches used to be saved here, and the rest of
+          // the form was dropped without a word: a line of a Resumen
+          // opened, took a corrected amount, closed, and changed nothing.
+          // It went unnoticed because Gastos does not list these -- they
+          // belong to Servicios -- so until a Resumen's line opened this
+          // form, nothing ever reached this branch with a consumo.
+          //
+          // The consumo is where the figure belongs. A paid cuenta's own
+          // estimate is frozen on purpose, and both screens now read the
+          // payment for what it came to, so writing it here is what makes
+          // the correction show in Servicios as well.
+          await updateCardPurchase({
+            db: session.db,
+            householdId,
+            purchaseId: purchase.id,
+            cardId: draft.methodId,
+            categoryId,
+            name: draft.name.trim(),
+            total: amount,
+            cuotas: Number(draft.cuotas),
+            purchaseDate: date,
+            comments: draft.comments,
+            currency: draft.currency,
+          })
         }
         return edited
       }
