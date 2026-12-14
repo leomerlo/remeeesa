@@ -300,6 +300,12 @@ async function moveCardPurchaseCuotas(input: {
     readonly cardName: string
     readonly resumenCategoryId: string
   } | null
+  // Where the cuotas actually are, when that is not what the document says.
+  // Only the repair passes it: everywhere else the document is the truth
+  // about both, so leaving it out keeps every other caller unchanged. It
+  // moves the before-side of the comparison only -- the document itself is
+  // still what the cuotas are moved to.
+  readonly actualBefore?: (stored: CardPurchase) => CardPurchase
 }): Promise<CardPurchase | null> {
   const { firestore, tx } = input
   // Rules deny reading a missing purchase (no resource to check), so a
@@ -325,7 +331,10 @@ async function moveCardPurchaseCuotas(input: {
     throw new CardPurchaseLockedError()
   }
   const after = input.after(before)
-  const changes = resumenChanges(before, after?.purchase ?? null)
+  const changes = resumenChanges(
+    input.actualBefore?.(before) ?? before,
+    after?.purchase ?? null,
+  )
   const refs = changes.map((change) => doc(firestore, 'pendientes', change.id))
   const snaps = await Promise.all(refs.map((ref) => tx.get(ref)))
   const existing = snaps.map((snap) =>
@@ -2474,6 +2483,48 @@ export function createFirestoreHouseholdsDb(
               resumen_shift: input.resumenShift,
             })
             return edited
+          })
+        },
+        { householdId: input.householdId, purchaseId: input.purchaseId },
+      )
+    },
+    async repairCardPurchasePlacement(input) {
+      return withHouseholdAccess(
+        'repairCardPurchasePlacement',
+        async () => {
+          return runTransaction(firestore, async (tx) => {
+            const cardSnap = await tx.get(doc(firestore, 'cards', input.cardId))
+            if (
+              !cardSnap.exists() ||
+              cardSnap.data().household_id !== input.householdId
+            ) {
+              throw new CardNotFoundError()
+            }
+            const cardName = parseCardDocument({
+              id: cardSnap.id,
+              data: cardSnap.data(),
+            }).name
+            const repaired = await moveCardPurchaseCuotas({
+              firestore,
+              tx,
+              householdId: input.householdId,
+              purchaseId: input.purchaseId,
+              // The consumo itself does not change: only its cuotas move,
+              // from where they are to where it has always said they go.
+              after: (stored) => ({
+                purchase: stored,
+                cardName,
+                resumenCategoryId: input.resumenCategoryId,
+              }),
+              actualBefore: (stored) => ({
+                ...stored,
+                resumenShift: input.actualShift,
+              }),
+            })
+            if (repaired === null) {
+              throw new CardPurchaseNotFoundError()
+            }
+            return repaired
           })
         },
         { householdId: input.householdId, purchaseId: input.purchaseId },

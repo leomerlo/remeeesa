@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, CreditCard, X } from 'lucide-react'
+import { AlertTriangle, CalendarClock, CreditCard, X } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 import {
@@ -27,6 +27,7 @@ import {
   markCierreAsked,
 } from '../cierreReminder'
 import { MetodoSheet } from '../sheets/MetodoSheet'
+import { ReubicarSheet, useMisplacedCuotas } from '../sheets/ReubicarSheet'
 
 // Everything the cards are doing, in one place.
 //
@@ -119,6 +120,7 @@ export function Tarjetas({
           month is asking, and it sat flush against it -- "el alert de las
           tarjetas de este mes está pegado". */}
       <CierreReminder methods={credit} session={session} />
+      <CuotasFueraDeLugar session={session} />
 
       {/* Its figure keeps the hero's own size: this screen says one
           thing and the rest of the app's panels were levelled to one
@@ -287,6 +289,57 @@ function Resumen({
 // The cierre carries forward, so nothing here is strictly missing -- but
 // the day itself moves, and a cierre that is a month out of date puts the
 // household's consumos in the wrong Resumen without anything looking
+// The consumos whose cuotas were written into the wrong month, back when
+// two write paths saved the consumo with its month and placed the cuotas a
+// month earlier. It only shows when there is something to fix, and it fixes
+// nothing by itself: the sheet lists what would move and the household is
+// the one who presses. See sheets/ReubicarSheet.
+function CuotasFueraDeLugar({
+  session,
+}: {
+  readonly session: BetaSession
+}): ReactElement | null {
+  const [open, setOpen] = useState(false)
+  const scan = useMisplacedCuotas(session)
+  const count = scan.data?.misplaced.length ?? 0
+
+  if (count === 0 && !open) return null
+
+  return (
+    <>
+      <div className="card alert alert-warn cierrenote">
+        <span className="tile" aria-hidden="true">
+          <AlertTriangle />
+        </span>
+        <p>
+          {count === 1
+            ? 'Hay 1 consumo cuyas cuotas quedaron en el mes equivocado.'
+            : `Hay ${String(count)} consumos cuyas cuotas quedaron en el mes equivocado.`}{' '}
+          Se pueden reacomodar sin tocar el consumo.
+        </p>
+        <div className="cierreacts">
+          <button
+            className="btn btn-primary"
+            type="button"
+            onClick={() => {
+              setOpen(true)
+            }}
+          >
+            Revisar
+          </button>
+        </div>
+      </div>
+      <ReubicarSheet
+        open={open}
+        onClose={() => {
+          setOpen(false)
+        }}
+        session={session}
+      />
+    </>
+  )
+}
+
 // wrong. So this asks, on the screen where they are already looking at
 // the statements, and goes away for the month once it is answered or
 // dismissed. "Un modal que cerrás una vez y después desaparece."

@@ -1020,6 +1020,49 @@ function dbForUser(state: MemoryState, userId: string): HouseholdsDb {
       state.cardPurchases.set(after.id, after)
       return after
     },
+    async repairCardPurchasePlacement(input) {
+      assertMemberOf(state, userId, input.householdId)
+      const stored = ownUnlockedPurchase(
+        state,
+        input.householdId,
+        input.purchaseId,
+      )
+      const card = state.cards.get(input.cardId)
+      if (card === undefined || card.householdId !== input.householdId) {
+        throw new CardNotFoundError()
+      }
+      // The consumo does not change: its cuotas move from where they are to
+      // where it already says they go. This adapter cannot produce that
+      // gap -- it builds the cuotas from the purchase every time -- so the
+      // before side has to be told where they are.
+      const actual: CardPurchase = {
+        ...stored,
+        resumenShift: input.actualShift,
+      }
+      moveCuotas(state, actual, stored, (monthStart, cents, currency) => ({
+        id: resumenIdFor(card.id, monthStart, currency),
+        householdId: input.householdId,
+        categoryId: input.resumenCategoryId,
+        name: resumenNameFor(card.name, currency),
+        dueDate: new Date(
+          monthStart.getFullYear(),
+          monthStart.getMonth(),
+          RESUMEN_DUE_DAY,
+        ),
+        expectedAmount: null,
+        estimatedAmount: cents / 100,
+        recurring: false,
+        autoDebit: false,
+        status: 'pending',
+        paidExpenseId: null,
+        paidAt: null,
+        createdAt: new Date(),
+        cardId: card.id,
+        currency,
+        purchaseIds: [stored.id],
+      }))
+      return stored
+    },
     async deleteCardPurchase(input) {
       assertMemberOf(state, userId, input.householdId)
       const before = ownUnlockedPurchase(
