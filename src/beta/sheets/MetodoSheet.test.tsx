@@ -5,6 +5,7 @@ import {
   createCard,
   createCardPurchase,
   listCards,
+  setCardClosingDay,
 } from '@/lib/cards'
 import type { Card as PaymentMethod } from '@/lib/cards'
 import { resumenIdFor } from '@/lib/cards/cuotas'
@@ -106,12 +107,13 @@ async function totalOf(
 
 describe('telling a credit card what day it closes', () => {
   // November has 30 days, so the list runs 1..30 with no "El" in front --
-  // "que no diga El x, que diga solo el número".
+  // "que no diga El x, que diga solo el número". The month it offers them
+  // for is this one until another is picked.
   it('offers every day the month has, as bare numbers', async () => {
     const it_ = await house()
     open(it_, it_.visa)
 
-    const field = await screen.findByLabelText('Qué día cierra el resumen')
+    const field = await screen.findByLabelText('Qué día cerró el resumen')
     const labels = [...field.querySelectorAll('option')].map(
       (option) => option.textContent,
     )
@@ -125,12 +127,12 @@ describe('telling a credit card what day it closes', () => {
     const it_ = await house()
     open(it_, it_.visa)
     expect(
-      await screen.findByLabelText('Qué día cierra el resumen'),
+      await screen.findByLabelText('Qué día cerró el resumen'),
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Efectivo'))
     await waitFor(() => {
-      expect(screen.queryByLabelText('Qué día cierra el resumen')).toBeNull()
+      expect(screen.queryByLabelText('Qué día cerró el resumen')).toBeNull()
     })
   })
 
@@ -142,10 +144,9 @@ describe('telling a credit card what day it closes', () => {
     expect(await totalOf(it_, DECEMBER)).toBe(6000)
 
     open(it_, it_.visa)
-    fireEvent.change(
-      await screen.findByLabelText('Qué día cierra el resumen'),
-      { target: { value: '26' } },
-    )
+    fireEvent.change(await screen.findByLabelText('Qué día cerró el resumen'), {
+      target: { value: '26' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     expect(
@@ -161,10 +162,9 @@ describe('telling a credit card what day it closes', () => {
     const onClose = vi.fn()
 
     open(it_, it_.visa, onClose)
-    fireEvent.change(
-      await screen.findByLabelText('Qué día cierra el resumen'),
-      { target: { value: '26' } },
-    )
+    fireEvent.change(await screen.findByLabelText('Qué día cerró el resumen'), {
+      target: { value: '26' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await screen.findByText(/Se movió 1 consumo/)
@@ -177,10 +177,9 @@ describe('telling a credit card what day it closes', () => {
     const onClose = vi.fn()
 
     open(it_, it_.visa, onClose)
-    fireEvent.change(
-      await screen.findByLabelText('Qué día cierra el resumen'),
-      { target: { value: '26' } },
-    )
+    fireEvent.change(await screen.findByLabelText('Qué día cerró el resumen'), {
+      target: { value: '26' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
 
     await waitFor(() => {
@@ -191,5 +190,74 @@ describe('telling a credit card what day it closes', () => {
       householdId: it_.household.id,
     })
     expect(closingDayFor(cards[0]?.closings ?? {}, '2026-11')).toBe(26)
+  })
+
+  // The card that set all this off closed the 27th in August, the 29th in
+  // October and the 26th in November, and a household only ever sees that
+  // once the statement arrives. Loading it was this month and only this
+  // month: "yo no puedo volver atrás en la interfaz y cargar por mes,
+  // solo cargo el mes que está."
+  it('loads a month that already passed, and leaves this one alone', async () => {
+    const it_ = await house()
+    const onClose = vi.fn()
+
+    open(it_, it_.visa, onClose)
+    fireEvent.change(await screen.findByLabelText('De qué mes es el cierre'), {
+      target: { value: '2026-08' },
+    })
+    fireEvent.change(await screen.findByLabelText('Qué día cerró el resumen'), {
+      target: { value: '27' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar' }))
+
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled()
+    })
+    const cards = await listCards({
+      db: it_.session.db,
+      householdId: it_.household.id,
+    })
+    // August says the 27th and November has nothing of its own, so it
+    // goes on using August's -- which is what carrying forward means.
+    expect(cards[0]?.closings['2026-08']).toBe(27)
+    expect(cards[0]?.closings['2026-11']).toBeUndefined()
+    expect(closingDayFor(cards[0]?.closings ?? {}, '2026-11')).toBe(27)
+  })
+
+  it('offers the days that month has, not the ones this one has', async () => {
+    const it_ = await house()
+    open(it_, it_.visa)
+
+    fireEvent.change(await screen.findByLabelText('De qué mes es el cierre'), {
+      target: { value: '2026-02' },
+    })
+    const field = await screen.findByLabelText('Qué día cerró el resumen')
+    const labels = [...field.querySelectorAll('option')].map(
+      (option) => option.textContent,
+    )
+    expect(labels.at(-1)).toBe('28')
+  })
+
+  it('shows what is already loaded, month by month', async () => {
+    const it_ = await house()
+    await setCardClosingDay({
+      db: it_.session.db,
+      householdId: it_.household.id,
+      cardId: it_.visa.id,
+      day: 29,
+      month: '2026-10',
+    })
+    const [card] = await listCards({
+      db: it_.session.db,
+      householdId: it_.household.id,
+    })
+    if (card === undefined) throw new Error('expected the card')
+
+    open(it_, card)
+    const loaded = (await screen.findByText('Los cierres cargados'))
+      .parentElement
+    expect(loaded).not.toBeNull()
+    expect(loaded?.textContent).toMatch(/Octubre\b.*2026/)
+    expect(loaded?.textContent).toMatch(/29/)
   })
 })
