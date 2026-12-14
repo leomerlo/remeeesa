@@ -10,7 +10,12 @@ import type { ReactElement } from 'react'
 import { Link } from 'react-router-dom'
 import { cssVars } from '@/lib/cssVars'
 import type { Category, Expense } from '@/lib/expenses'
-import { amountLeft, isPartlyPaid, paidSoFar } from '@/lib/pendientes'
+import {
+  amountLeft,
+  isPartlyPaid,
+  paidSoFar,
+  settlesItself,
+} from '@/lib/pendientes'
 import type { Pendiente } from '@/lib/pendientes'
 import type { Card as PaymentMethod, CardPurchase } from '@/lib/cards'
 import { billState } from './figures'
@@ -337,8 +342,20 @@ export function BillRow({
         </span>
       </Top>
       {/* The footer is left with the one thing a tap cannot be: paying a
-          bill changes the month, so it has to be asked for on purpose. */}
-      {state === 'paid' || onPay === undefined ? null : (
+          bill changes the month, so it has to be asked for on purpose.
+
+          A bill that settles itself gets no button. It is on auto-debit
+          and it has an amount, so the bank takes it on the due date and
+          the app records it without anyone doing a thing -- offering
+          "Ya lo pagué" there reads as a chore that does not exist, and
+          invites marking a bill the bank has not charged yet. The one
+          thing still worth correcting afterwards is which Resumen it
+          landed in, and that lives in Tarjetas → Revisar. A bill part
+          paid by hand keeps its button: somebody stepped in already, so
+          finishing it by hand has to stay possible. */}
+      {state === 'paid' ||
+      onPay === undefined ||
+      (settlesItself(bill) && !isPartlyPaid(bill)) ? null : (
         <span className="rowfoot">
           <button className="btn btn-secondary" type="button" onClick={onPay}>
             <Check />

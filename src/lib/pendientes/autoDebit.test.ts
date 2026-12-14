@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Pendiente } from './types'
-import { autoDebitsToSettle } from './autoDebit'
+import { autoDebitsToSettle, settlesItself } from './autoDebit'
 
 function pendiente(overrides: Partial<Pendiente>): Pendiente {
   return {
@@ -65,5 +65,35 @@ describe('autoDebitsToSettle', () => {
     const older = pendiente({ id: 'p0', dueDate: new Date(2026, 6, 1) })
     const newer = pendiente({ id: 'p1', dueDate: new Date(2026, 7, 1) })
     expect(autoDebitsToSettle([older, newer], now)).toEqual([older, newer])
+  })
+})
+
+describe('settlesItself', () => {
+  it('is true for an auto-debit bill with an amount', () => {
+    // Nobody has to do anything: the bank takes it on the day, and the
+    // app writes it down. The screens use this to leave the row without
+    // a "Ya lo pagué" button, which would read as a chore.
+    expect(settlesItself(pendiente({}))).toBe(true)
+  })
+
+  it('is false for a bill the household pays itself', () => {
+    expect(settlesItself(pendiente({ autoDebit: false }))).toBe(false)
+  })
+
+  it('is false while the amount is unknown', () => {
+    // ARBA, waiting on its boleta. The app will never settle it, so the
+    // button has to stay: somebody has to fill the figure in.
+    expect(settlesItself(pendiente({ expectedAmount: null }))).toBe(false)
+  })
+
+  it('agrees with what the app actually settles', () => {
+    const bills = [
+      pendiente({ id: 'a' }),
+      pendiente({ id: 'b', autoDebit: false }),
+      pendiente({ id: 'c', expectedAmount: null }),
+    ]
+    expect(autoDebitsToSettle(bills, now).map((bill) => bill.id)).toEqual(
+      bills.filter(settlesItself).map((bill) => bill.id),
+    )
   })
 })
