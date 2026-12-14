@@ -34,6 +34,22 @@ export type Pendiente = {
   // leaves, but it settles itself once the due date passes rather than
   // waiting for someone to press Pagar. See lib/pendientes/autoDebit.
   readonly autoDebit: boolean
+  // The figure on this bill came from last month and nobody has looked at
+  // it since.
+  //
+  // "Pasar recurrentes" copies what the bill said last month, which is a
+  // guess: the luz is not the same two months running. The guess is
+  // better than nothing -- the money has to be budgeted before the bill
+  // arrives -- but it is not a figure anybody checked, and the screens
+  // that show it say so until somebody does. Her words: "los precios
+  // cambian mes a mes, yo paso todo con el 'pasar recurrentes' pero el
+  // valor lo tengo que ir tocando a mano... habría que ver la forma de
+  // ponerle algún flag como 'revisá si el valor es correcto'".
+  //
+  // Cleared by saving a figure on it, which is what checking it looks
+  // like. Absent on every bill written before this existed and on every
+  // bill somebody typed a figure into, which is what absent means.
+  readonly amountCarried?: boolean
   readonly status: PendienteStatus
   readonly paidExpenseId: string | null
   // Set instead of paidExpenseId when this bill was paid with a credit

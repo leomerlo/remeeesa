@@ -1100,6 +1100,9 @@ function dbForUser(state: MemoryState, userId: string): HouseholdsDb {
         autoDebit: input.autoDebit ?? false,
         paymentMethodId: input.paymentMethodId ?? null,
         currency: input.currency ?? DEFAULT_CURRENCY,
+        // Absent unless it is true, which is how the real adapter writes
+        // it: a bill somebody typed a figure into carries no such key.
+        ...(input.amountCarried === true ? { amountCarried: true } : {}),
         status: 'pending',
         paidExpenseId: null,
         paidAt: null,
@@ -1185,6 +1188,11 @@ function dbForUser(state: MemoryState, userId: string): HouseholdsDb {
         recurring: input.recurring,
         autoDebit: input.autoDebit,
         paymentMethodId: input.paymentMethodId,
+        // Absent unless true, the same as on create: a bill nobody is
+        // being asked to check carries no such key.
+        ...((input.amountCarried ?? existing.amountCarried) === true
+          ? { amountCarried: true as const }
+          : { amountCarried: undefined }),
         currency: input.currency,
       }
       state.pendientes.set(input.pendienteId, updated)

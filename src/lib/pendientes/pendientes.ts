@@ -66,6 +66,9 @@ export async function createPendiente(input: {
   readonly autoDebit?: boolean
   readonly paymentMethodId?: string | null
   readonly currency?: Currency
+  // Only "Pasar recurrentes" passes this: the figure is last month's and
+  // nobody has checked it. See Pendiente.amountCarried.
+  readonly amountCarried?: boolean
 }): Promise<Pendiente> {
   return input.db.createPendiente({
     householdId: input.householdId,
@@ -77,6 +80,7 @@ export async function createPendiente(input: {
     autoDebit: input.autoDebit,
     paymentMethodId: input.paymentMethodId ?? null,
     currency: input.currency,
+    amountCarried: input.amountCarried,
   })
 }
 
@@ -198,6 +202,13 @@ export async function updatePendiente(input: {
     paymentMethodId,
     autoDebit,
     currency,
+    // Saving a figure is what checking it looks like, so the mark comes
+    // off -- whatever was typed, the same number included: somebody read
+    // the bill and said it is right. It only ever goes on in
+    // carryRecurrentes.
+    amountCarried: input.expectedAmount === undefined
+      ? existing.amountCarried
+      : false,
   })
 }
 
@@ -476,6 +487,9 @@ export async function carryRecurrentes(input: {
         // uno tiene que hacer como usuario es revisar los montos y
         // vencimientos".
         paymentMethodId: pendiente.paymentMethodId ?? null,
+        // Last month's figure, which is a guess until somebody looks at
+        // it. The screens say so until somebody does.
+        amountCarried: pendiente.expectedAmount !== null,
         // A dollar subscription is still a dollar one next month.
         currency: pendiente.currency,
       }),

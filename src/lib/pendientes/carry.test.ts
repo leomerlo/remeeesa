@@ -9,6 +9,7 @@ import {
   createPendiente,
   listRecurrentesToCarry,
   markPendientePaid,
+  updatePendiente,
 } from './pendientes'
 
 // "Traer del mes pasado", seen from the month you are standing in. Carrying
@@ -306,5 +307,128 @@ describe('what pays it comes over too', () => {
 
     expect(carried?.paymentMethodId ?? null).toBeNull()
     expect(carried?.autoDebit).toBe(false)
+  })
+})
+
+// The figure that comes across, and what it is worth.
+//
+// Carrying copies what the bill said last month, which is a guess: the
+// luz is not the same two months running. Good enough to budget against,
+// not good enough to be read as a figure somebody checked. Her words:
+// "los precios cambian mes a mes, yo paso todo con el 'pasar recurrentes'
+// pero el valor lo tengo que ir tocando a mano... si se manda al resumen
+// directo y no se toca a mano, puede quedar descoordinado. Habría que ver
+// la forma de ponerle algún flag como 'revisá si el valor es correcto'."
+describe('a figure that came from last month', () => {
+  it('is marked, so the screens can say it has not been checked', async () => {
+    const it_ = await setUp()
+    await createPendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      categoryId: it_.categoryId,
+      name: 'Luz',
+      dueDate: LAST_MONTH,
+      expectedAmount: 42_000,
+      recurring: true,
+    })
+
+    const [carried] = await carryRecurrentes({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendientes: await listRecurrentesToCarry({
+        db: it_.db,
+        householdId: it_.householdId,
+        monthStart: VIEWED,
+      }).then((rows) => rows.map(({ pendiente }) => pendiente)),
+    })
+
+    expect(carried?.expectedAmount).toBe(42_000)
+    expect(carried?.amountCarried).toBe(true)
+  })
+
+  it('is not marked when there was no figure to copy', async () => {
+    // "A confirmar" already says the figure is not known. A second badge
+    // saying to check it would be the same news twice.
+    const it_ = await setUp()
+    await createPendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      categoryId: it_.categoryId,
+      name: 'Expensas',
+      dueDate: LAST_MONTH,
+      expectedAmount: null,
+      recurring: true,
+    })
+
+    const [carried] = await carryRecurrentes({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendientes: await listRecurrentesToCarry({
+        db: it_.db,
+        householdId: it_.householdId,
+        monthStart: VIEWED,
+      }).then((rows) => rows.map(({ pendiente }) => pendiente)),
+    })
+
+    expect(carried?.amountCarried).not.toBe(true)
+  })
+
+  it('stops being marked once somebody saves a figure on it', async () => {
+    // Saving is what checking looks like -- the same number included:
+    // somebody read the bill and said it is right.
+    const it_ = await setUp()
+    const bill = await createPendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      categoryId: it_.categoryId,
+      name: 'Luz',
+      dueDate: LAST_MONTH,
+      expectedAmount: 42_000,
+      recurring: true,
+    })
+    const [carried] = await carryRecurrentes({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendientes: [bill],
+    })
+
+    const checked = await updatePendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendienteId: carried?.id ?? '',
+      expectedAmount: 57_300,
+    })
+
+    expect(checked.expectedAmount).toBe(57_300)
+    expect(checked.amountCarried).not.toBe(true)
+  })
+
+  it('keeps the mark when something else on it is saved', async () => {
+    // Renaming it is not reading the bill.
+    const it_ = await setUp()
+    const bill = await createPendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      categoryId: it_.categoryId,
+      name: 'Luz',
+      dueDate: LAST_MONTH,
+      expectedAmount: 42_000,
+      recurring: true,
+    })
+    const [carried] = await carryRecurrentes({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendientes: [bill],
+    })
+
+    const renamed = await updatePendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendienteId: carried?.id ?? '',
+      name: 'Edenor',
+    })
+
+    expect(renamed.name).toBe('Edenor')
+    expect(renamed.amountCarried).toBe(true)
   })
 })
