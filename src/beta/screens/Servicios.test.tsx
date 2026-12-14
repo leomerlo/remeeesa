@@ -188,6 +188,27 @@ describe('a servicio a credit card pays', () => {
     expect(screen.getAllByText('$ 42.000')).toHaveLength(2)
     expect(screen.queryByText('Luz')).toBeNull()
   })
+
+  // The way out this list did not have. A bill on a credit card is in no
+  // other list -- what is still owed leaves it out, since the money does
+  // not come out of this month -- so with no button here the only way to
+  // settle one was the switch inside the form, which marks it paid today
+  // and asks nothing. And a card bill is the one whose date cannot be
+  // today: the day the bank charged it is what decides which Resumen it
+  // lands in. Hers was charged on the 18th of November and marked on the
+  // 2nd of December, a whole statement late, with nothing in the app
+  // that would have let her say otherwise.
+  it('can be settled from here, on the day the bank charged it', async () => {
+    render(await houseWithEdenorOnTheVisa())
+    await screen.findByText('Luz')
+    fireEvent.click(screen.getByRole('button', { name: 'Con tarjeta' }))
+    await screen.findByText('Edenor')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ya lo pagué' }))
+
+    expect(await screen.findByText('Pagar Edenor')).toBeInTheDocument()
+    expect(screen.getByLabelText('Cuándo')).toBeInTheDocument()
+  })
 })
 
 // A bill paid in more than one go. The row has one big figure, and which
@@ -415,7 +436,9 @@ describe('ordenar los servicios', () => {
   const names = (): readonly string[] =>
     screen
       .getAllByRole('button', { name: /^Editar / })
-      .map((node) => (node.getAttribute('aria-label') ?? '').slice('Editar '.length))
+      .map((node) =>
+        (node.getAttribute('aria-label') ?? '').slice('Editar '.length),
+      )
 
   it('offers the date this list is about, and the name', async () => {
     render(await house())
