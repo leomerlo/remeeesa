@@ -1,7 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react'
-import { MemoryRouter, useLocation } from 'react-router-dom'
+import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
-import type { ReactElement } from 'react'
 import {
   createCard,
   createCardPurchase,
@@ -11,7 +10,7 @@ import type { CardCurrency, Currency } from '@/lib/money'
 import { writeDolarBlueOverride } from '@/lib/dolarBlueOverride'
 import { createMemoryHouseholdsDb } from '@/test/memoryHouseholdsDb'
 import { renderWithProviders } from '@/test/renderWithProviders'
-import { MonthProvider, useMonth } from '../MonthContext'
+import { MonthProvider } from '../MonthContext'
 import { Tarjetas } from './Tarjetas'
 import type { BetaSession } from '../data'
 
@@ -111,28 +110,16 @@ describe('the hero of the cards screen, in pesos', () => {
 })
 
 // Reading a Resumen is checking it, and checking a line means getting to
-// the thing that made it. Twice in one afternoon it could not be done:
-// "aaaah no encuentro ARBA", and then "lo que no encuentro es el ACA" --
-// the line was right there on screen and finding its record meant
-// guessing which screen and which month it had been loaded in.
+// the record behind it. It could not be done: the line sat there and
+// finding it meant guessing which screen it had been loaded in and which
+// month it was filed under. Twice in one afternoon -- "aaaah no
+// encuentro ARBA", and then "lo que no encuentro es el ACA".
+//
+// Going to that screen was tried first and was no use: "no me sirve de
+// nada eso, porque no lo filtra y además para qué me quiero ir de ahí".
+// The form opens over the Resumen instead.
 describe('opening a line of a Resumen', () => {
-  function Where(): ReactElement {
-    const { pathname, search } = useLocation()
-    const { monthStart } = useMonth()
-    return (
-      <>
-        <span data-testid="at">{`${pathname}${search}`}</span>
-        <span data-testid="mes">
-          {`${String(monthStart.getFullYear())}-${String(monthStart.getMonth() + 1)}`}
-        </span>
-      </>
-    )
-  }
-
-  async function houseWith(
-    asServicio: boolean,
-    dueDate = new Date(2026, 8, 20),
-  ): Promise<BetaSession> {
+  async function houseWith(asServicio: boolean): Promise<BetaSession> {
     const db = createMemoryHouseholdsDb().asUser(FLOR)
     const { household } = await db.createHouseholdAndMembership({
       userId: FLOR,
@@ -155,7 +142,7 @@ describe('opening a line of a Resumen', () => {
         householdId: household.id,
         categoryId: casa.id,
         name: 'ACA',
-        dueDate,
+        dueDate: new Date(2026, 8, 20),
         expectedAmount: 91_900,
         recurring: true,
         autoDebit: false,
@@ -200,55 +187,25 @@ describe('opening a line of a Resumen', () => {
     }
   }
 
-  function renderAt(session: BetaSession): void {
-    renderWithProviders(
-      <MemoryRouter>
-        <MonthProvider>
-          <Where />
-          <Tarjetas session={session} />
-        </MonthProvider>
-      </MemoryRouter>,
-    )
-  }
-
-  it('takes plain shopping to Gastos, on its card side', async () => {
-    renderAt(await houseWith(false))
+  it('opens the form over the Resumen, without leaving it', async () => {
+    render(await houseWith(false))
 
     fireEvent.click(await screen.findByRole('button', { name: /ACA/u }))
 
-    expect(screen.getByTestId('at')).toHaveTextContent('/gastos?ver=tarjeta')
+    // The form is open, filled with the line that was tapped.
+    expect(await screen.findByDisplayValue('ACA')).toBeInTheDocument()
+    expect(screen.getByLabelText('Cuánto')).toHaveValue('91.900')
+    // And the Resumen is still behind it.
+    expect(screen.getByText(/Resumen de octubre/u)).toBeInTheDocument()
   })
 
-  it('takes a cuenta paid with the card to Servicios instead', async () => {
-    // The same line, to someone reading the Resumen. What tells them
-    // apart is where the consumo came from, which is written on it.
-    renderAt(await houseWith(true))
+  it('opens a cuenta paid with the card the same way', async () => {
+    // The same line, to someone reading the Resumen, and the same form:
+    // a consumo is a gasto that has not happened to the month yet.
+    render(await houseWith(true))
 
     fireEvent.click(await screen.findByRole('button', { name: /ACA/u }))
 
-    expect(screen.getByTestId('at')).toHaveTextContent(
-      '/servicios?ver=tarjetas',
-    )
-  })
-
-  // The month comes along, or you land on the right screen looking at
-  // the wrong thirty days. A servicio is filed under the month it fell
-  // due, and the bank does not always charge it that month: hers fell
-  // due in December and was charged on the 18th of November.
-  it('jumps to the month the cuenta fell due, not the one it was charged', async () => {
-    renderAt(await houseWith(true, new Date(2026, 7, 20)))
-    expect(screen.getByTestId('mes')).toHaveTextContent('2026-9')
-
-    fireEvent.click(await screen.findByRole('button', { name: /ACA/u }))
-
-    expect(screen.getByTestId('mes')).toHaveTextContent('2026-8')
-  })
-
-  it('jumps to the month shopping was bought in', async () => {
-    renderAt(await houseWith(false))
-
-    fireEvent.click(await screen.findByRole('button', { name: /ACA/u }))
-
-    expect(screen.getByTestId('mes')).toHaveTextContent('2026-9')
+    expect(await screen.findByDisplayValue('ACA')).toBeInTheDocument()
   })
 })
