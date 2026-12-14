@@ -22,6 +22,14 @@ async function seedHousehold() {
   return { db, householdId: household.id, categoryId: category.id }
 }
 
+// The month abbreviation comes from the platform's own locale data, not
+// from this app: Node 22 writes September as "sept" and Node 26 as "sep",
+// so a literal here passes on whatever version the suite happens to run on
+// and fails on the other. The chart formats it with this exact formatter,
+// so the test asks for the same thing the component produces.
+const SHORT_MONTH = new Intl.DateTimeFormat('es-AR', { month: 'short' })
+const SEPT = SHORT_MONTH.format(new Date(2026, 8, 1))
+
 describe('MonthlyTotalsChart', () => {
   it('renders nothing when there is no spend in any of the last 6 months', async () => {
     const { db, householdId } = await seedHousehold()
@@ -91,7 +99,7 @@ describe('MonthlyTotalsChart', () => {
       ).toBeInTheDocument()
       expect(
         within(bars[5] as HTMLElement).getByRole('button', {
-          name: 'sept: $120',
+          name: `${SEPT}: $120`,
         }),
       ).toBeInTheDocument()
       // Every other month had no spend at all.
@@ -127,7 +135,7 @@ describe('MonthlyTotalsChart', () => {
       )
 
       const bar = await screen.findByRole('button', {
-        name: 'sept: $45.230',
+        name: `${SEPT}: $45.230`,
       })
       expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
 
@@ -179,7 +187,7 @@ describe('MonthlyTotalsChart', () => {
         name: 'jul: $300',
       })
       const septemberBar = screen.getByRole('button', {
-        name: 'sept: $120',
+        name: `${SEPT}: $120`,
       })
 
       fireEvent.click(julyBar)
