@@ -219,6 +219,27 @@ export function Servicios({
       : (cardName.get(expense.paymentMethodId) ?? null)
   }
 
+  // What the payment came to, for a bill somebody has already paid.
+  //
+  // The bill's own figure is the estimate it carried before it was paid,
+  // and that estimate freezes at payment -- so on a settled bill it is
+  // the payment that knows the number: a consumo's total on the card, a
+  // gasto's price in cash. Correcting it in either place has to show in
+  // both, because it is one gasto shown on two screens.
+  //
+  // Only for a cuenta paid with a card, and on purpose.
+  //
+  // Paid in cash a cuenta can go in parts -- $16.800 and then $20.000
+  // against a bill of $36.800 -- and those parts are separate gastos, one
+  // of which may sit in a month this screen is not holding. Adding up
+  // what it can see would show a figure short one instalment, which is
+  // worse than the estimate because it looks like a figure. On a card
+  // there is exactly one consumo and no such doubt.
+  const chargedOf = (bill: Pendiente): number | null =>
+    bill.paidPurchaseId == null
+      ? null
+      : (purchaseById.get(bill.paidPurchaseId)?.total ?? null)
+
   // Looking for the luz does not change what the month is. The three
   // figures above are always the whole month's, and the search narrows
   // only the lists under the tabs -- it used to narrow the bills before
@@ -452,6 +473,7 @@ export function Servicios({
                   several={several}
                   paidBy={paidByOf(bill)}
                   paidWith={paidWithOf(bill)}
+                  charged={chargedOf(bill)}
                   onEdit={() => setEditing(bill)}
                   /* The same way out the other list has. A bill that is
                      paid with a credit card lives only here -- the list
@@ -530,6 +552,7 @@ export function Servicios({
                   several={several}
                   paidBy={paidByOf(bill)}
                   paidWith={paidWithOf(bill)}
+                  charged={chargedOf(bill)}
                   onEdit={() => setEditing(bill)}
                   onPay={() => setPaying(bill)}
                 />
@@ -552,6 +575,7 @@ export function Servicios({
                   several={several}
                   paidBy={paidByOf(bill)}
                   paidWith={paidWithOf(bill)}
+                  charged={chargedOf(bill)}
                   onEdit={() => setEditing(bill)}
                 />
               ))}

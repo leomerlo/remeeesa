@@ -499,3 +499,69 @@ describe('ordenar los servicios', () => {
     expect(names()).toEqual(['Luz', 'Expensas'])
   })
 })
+
+// What a settled cuenta is worth, when a card paid it.
+//
+// The figure on a paid row used to be the bill's own expectedAmount,
+// which is the estimate it carried before anybody paid it -- and a paid
+// bill's estimate is frozen on purpose. So Tarjetas showed the consumo's
+// total and Servicios showed the estimate: two stored numbers for one
+// gasto, agreeing only on the day the payment was written. Correcting one
+// left the other saying something else.
+//
+// "La página de tarjetas es como se muestra a la vista trayendo los datos
+// de o gastos o servicios. No duplica el gasto. El gasto es el mismo en
+// los dos casos... es simplemente cómo en la interfaz mostramos el mismo
+// dato."
+describe('a cuenta a card already paid', () => {
+  async function houseWithEdenorCharged(charged: number): Promise<BetaSession> {
+    const session = await house()
+    const householdId = session.householdId ?? ''
+    const visa = await session.db.createCard({
+      householdId,
+      name: 'Visa',
+      kind: 'credito',
+      currency: 'ARS',
+      brand: 'visa',
+    })
+    const servicios = await session.db.findOrCreateCategory({
+      householdId,
+      name: 'Servicios',
+    })
+    const bill = await session.db.createPendiente({
+      householdId,
+      categoryId: servicios.id,
+      name: 'Edenor',
+      dueDate: DUE(18),
+      // What it was estimated at, which is not what the card was charged.
+      expectedAmount: 42_000,
+      recurring: true,
+      autoDebit: false,
+      paymentMethodId: visa.id,
+      currency: 'ARS',
+    })
+    await markPendientePaidWithCard({
+      db: session.db,
+      householdId,
+      pendienteId: bill.id,
+      cardId: visa.id,
+      memberId: FLOR,
+      authorDisplayName: 'Flor',
+      finalAmount: charged,
+      cuotas: 1,
+      paymentDate: DUE(18),
+      currency: 'ARS',
+    })
+    return session
+  }
+
+  it('is worth what the card was charged, not what it was estimated at', async () => {
+    render(await houseWithEdenorCharged(57_300))
+    fireEvent.click(await screen.findByRole('button', { name: 'Con tarjeta' }))
+
+    const row = await screen.findByRole('button', { name: 'Editar Edenor' })
+    expect(within(row).getByText('$ 57.300')).toBeInTheDocument()
+    // The frozen estimate is nowhere on it.
+    expect(within(row).queryByText('$ 42.000')).not.toBeInTheDocument()
+  })
+})

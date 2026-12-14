@@ -13,7 +13,7 @@ import { Figure } from '../Figure'
 import { MonthPager } from '../MonthPager'
 import { useMonth } from '../MonthContext'
 import { byName, OrderPicker, useOrder } from '../order'
-import { ExpenseRow, PurchaseRow } from '../rows'
+import { cuotaOf, ExpenseRow, PurchaseRow } from '../rows'
 import { formatAmount, monthName } from '../format'
 import type { BetaSession } from '../data'
 import { GastoSheet } from '../sheets/GastoSheet'
@@ -213,7 +213,10 @@ export function Gastos({
       name: purchase.name,
       categoryId: purchase.categoryId,
       date: purchase.purchaseDate,
-      price: purchase.total,
+      // The cuota, not the price of the thing: what the card is charged
+      // for it this month, which is what the row shows and what the
+      // total under the list has to come to. See cuotaOf in rows.
+      price: cuotaOf(purchase),
       currency: purchase.currency,
       purchase,
     }))

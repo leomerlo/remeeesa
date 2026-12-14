@@ -2,7 +2,11 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Card as PaymentMethod, CardPurchase } from '@/lib/cards'
 import { createCardPurchase, markPendientePaidWithCard } from '@/lib/cards'
-import { createPendiente, markPendientePaid } from '@/lib/pendientes'
+import {
+  createPendiente,
+  getPendiente,
+  markPendientePaid,
+} from '@/lib/pendientes'
 import { currentMonthRange } from '@/lib/expenses'
 import type { Category, Expense } from '@/lib/expenses'
 import type { HouseholdsDb } from '@/lib/households'
@@ -1066,5 +1070,136 @@ describe('el mismo formulario en los tres casos', () => {
       )
     expect(asked(gastoShown.fields)).toEqual(asked(altaShown.fields))
     expect(asked(consumoShown.fields)).toEqual(asked(altaShown.fields))
+  })
+})
+
+// The consumo of a cuenta somebody paid with a card, opened from the line
+// of a Resumen.
+//
+// Only the two switches used to be saved in this case; the name, the
+// figure and the day were dropped without a word. Nobody noticed because
+// Gastos does not list these -- they belong to Servicios -- so until a
+// Resumen's line opened this form, no consumo ever arrived here with a
+// bill on it. Opening it took a corrected amount, closed, and changed
+// nothing.
+describe('editar el consumo de una cuenta', () => {
+  it('saves the figure, so the correction shows on both screens', async () => {
+    const it_ = await house()
+    const card = it_.methods.find((method) => method.kind === 'credito')
+    const bill = await createPendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      categoryId: it_.categories[0]?.id ?? '',
+      name: 'Edenor',
+      dueDate: TODAY,
+      expectedAmount: 42_000,
+      recurring: true,
+      autoDebit: false,
+      paymentMethodId: card?.id ?? '',
+      currency: 'ARS',
+    })
+    const { purchase } = await markPendientePaidWithCard({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendienteId: bill.id,
+      cardId: card?.id ?? '',
+      memberId: FLOR,
+      authorDisplayName: 'Flor',
+      finalAmount: 42_000,
+      cuotas: 1,
+      paymentDate: TODAY,
+      currency: 'ARS',
+    })
+
+    renderWithProviders(
+      <GastoSheet
+        open
+        onClose={vi.fn()}
+        session={it_.session}
+        expense={null}
+        purchase={purchase}
+        billId={bill.id}
+        bill={bill}
+        categories={it_.categories}
+        methods={it_.methods}
+        today={TODAY}
+      />,
+    )
+
+    fireEvent.change(screen.getByLabelText('Cuánto'), {
+      target: { value: '57300' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /Guardar/ }))
+
+    await waitFor(async () => {
+      const [after] = await it_.db.getCardPurchases({
+        householdId: it_.householdId,
+        purchaseIds: [purchase.id],
+      })
+      expect(after?.total).toBe(57_300)
+    })
+    // And the cuenta is still the servicio it was: the switches it came
+    // in with are untouched by the correction.
+    const stillABill = await getPendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendienteId: bill.id,
+    })
+    expect(stillABill?.recurring).toBe(true)
+  })
+
+  // The switches are the cuenta's, and a consumo has none of its own. Sent
+  // the cuenta, the form shows what it says; left to guess, it showed them
+  // off and wrote that back -- so correcting a figure from a Resumen made
+  // a servicio stop repeating. Nothing on screen said so.
+  it('shows the cuenta\u2019s switches instead of guessing them', async () => {
+    const it_ = await house()
+    const card = it_.methods.find((method) => method.kind === 'credito')
+    const bill = await createPendiente({
+      db: it_.db,
+      householdId: it_.householdId,
+      categoryId: it_.categories[0]?.id ?? '',
+      name: 'Edenor',
+      dueDate: TODAY,
+      expectedAmount: 42_000,
+      recurring: true,
+      autoDebit: true,
+      paymentMethodId: card?.id ?? '',
+      currency: 'ARS',
+    })
+    const { purchase } = await markPendientePaidWithCard({
+      db: it_.db,
+      householdId: it_.householdId,
+      pendienteId: bill.id,
+      cardId: card?.id ?? '',
+      memberId: FLOR,
+      authorDisplayName: 'Flor',
+      finalAmount: 42_000,
+      cuotas: 1,
+      paymentDate: TODAY,
+      currency: 'ARS',
+    })
+
+    renderWithProviders(
+      <GastoSheet
+        open
+        onClose={vi.fn()}
+        session={it_.session}
+        expense={null}
+        purchase={purchase}
+        billId={bill.id}
+        bill={bill}
+        categories={it_.categories}
+        methods={it_.methods}
+        today={TODAY}
+      />,
+    )
+
+    expect(
+      screen.getByRole('switch', { name: /Todos los meses/ }),
+    ).toBeChecked()
+    expect(
+      screen.getByRole('switch', { name: /D\u00e9bito autom\u00e1tico/ }),
+    ).toBeChecked()
   })
 })

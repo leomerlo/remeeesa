@@ -3,6 +3,7 @@ import {
   ChevronRight,
   CreditCard,
   Info,
+  Layers,
   LineChart,
   TriangleAlert,
 } from 'lucide-react'
@@ -18,6 +19,7 @@ import {
 } from '@/lib/pendientes'
 import type { Pendiente } from '@/lib/pendientes'
 import type { Card as PaymentMethod, CardPurchase } from '@/lib/cards'
+import { cuotasOf } from '@/lib/cards/cuotas'
 import { billState } from './figures'
 export { billState, sortBills } from './figures'
 import { DEFAULT_CURRENCY } from '@/lib/money'
@@ -163,8 +165,18 @@ export function PurchaseRow({
     >
       <CategoryTile name={mark.name} color={mark.color} />
       <span className="name">{purchase.name}</span>
+      {/* What the card is charged for it, which on a purchase in cuotas is
+          the cuota and not the price of the thing.
+
+          The whole price used to stand here, and it read as money that had
+          happened: "es raro ver un monto grande en la pantalla de gastos
+          con tarjeta sin saber que son en cuotas". Tarjetas has always
+          split it -- the Resumen it belongs to only ever asks for one
+          cuota -- so this is the same figure said the same way, and the
+          price is kept, on the badge, where it is a fact about the purchase
+          instead of a figure about the month. */}
       <span className="amt">
-        {formatAmount(purchase.total, purchase.currency)}
+        {formatAmount(cuotaOf(purchase), purchase.currency)}
       </span>
       <span className="meta">
         <span className="cat">
@@ -179,6 +191,15 @@ export function PurchaseRow({
             <CreditCard />
             Con {paidWithName(methods, purchase.cardId)}
           </span>
+          {/* A label on the figure, not a state of it -- the same quiet
+              badge "En dólares" wears, for the same reason. */}
+          {purchase.cuotas > 1 ? (
+            <span className="tag soft">
+              <Layers />
+              {purchase.cuotas} cuotas ·{' '}
+              {formatAmount(purchase.total, purchase.currency)} en total
+            </span>
+          ) : null}
           <span className="tag cat-tag" style={cssVars({ '--pc': mark.color })}>
             {mark.name}
           </span>
@@ -191,6 +212,16 @@ export function PurchaseRow({
   )
 }
 
+// One cuota of a purchase, which on a purchase in one go is the purchase.
+// The first one: the last absorbs the odd centavo so the cuotas add back
+// up to the price exactly, and the month-by-month figure is the one every
+// cuota but that last shows.
+export function cuotaOf(purchase: CardPurchase): number {
+  return purchase.cuotas > 1
+    ? (cuotasOf(purchase)[0]?.amount ?? purchase.total)
+    : purchase.total
+}
+
 export function BillRow({
   bill,
   categories,
@@ -199,6 +230,7 @@ export function BillRow({
   several = false,
   paidBy = null,
   paidWith = null,
+  charged = null,
   onEdit,
   onPay,
 }: {
@@ -215,6 +247,19 @@ export function BillRow({
   // And with what. It belongs to the payment, not to the bill: the same
   // servicio can be cash one month and a card the next.
   readonly paidWith?: string | null
+  // What the payment actually came to, when it is known.
+  //
+  // A settled bill used to show its expectedAmount, which is what the
+  // bill was estimated at before anybody paid it, and a paid bill's
+  // estimate is frozen -- so correcting the figure on the Resumen left
+  // this row still saying the old one. Two numbers for one gasto, which
+  // is the thing this app must never do: "es simplemente cómo en la
+  // interfaz mostramos el mismo dato... si yo edito en uno, se edita en
+  // el otro".
+  //
+  // So the payment is asked instead, and the estimate is only the
+  // fallback for a payment that cannot be read.
+  readonly charged?: number | null
   readonly onEdit?: () => void
   readonly onPay?: () => void
 }): ReactElement {
@@ -253,14 +298,16 @@ export function BillRow({
           of something already paid is nothing, and a paid row reading $0
           is the one thing this number must never say. */}
         <span className="amt">
-          {bill.expectedAmount === null
-            ? 'A confirmar'
-            : formatAmount(
-                state === 'paid'
-                  ? bill.expectedAmount
-                  : (amountLeft(bill) ?? 0),
-                currency,
-              )}
+          {state === 'paid' && charged !== null
+            ? formatAmount(charged, currency)
+            : bill.expectedAmount === null
+              ? 'A confirmar'
+              : formatAmount(
+                  state === 'paid'
+                    ? bill.expectedAmount
+                    : (amountLeft(bill) ?? 0),
+                  currency,
+                )}
         </span>
         {/* One order, on every bill, whatever state it is in: the name, the
           date it is due, and then the badges. The grey line used to be

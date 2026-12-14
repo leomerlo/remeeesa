@@ -22,6 +22,7 @@ import type {
 import { fetchDolarBlue, usdToArs } from '@/lib/dolarBlue'
 import { readDolarBlueOverride } from '@/lib/dolarBlueOverride'
 
+import { getPendiente } from '@/lib/pendientes'
 import type { Pendiente } from '@/lib/pendientes'
 import { DEFAULT_CURRENCY } from '@/lib/money'
 import { CardBrandMark } from '../CardBrandMark'
@@ -84,7 +85,31 @@ export function Tarjetas({
           listResumenCuotas({ db: session.db, householdId: id, resumen }),
         ),
       )
-      return { pendientes, cards, resumenes, cuotas, categories }
+      // The cuentas behind the lines that came from one. Only their two
+      // switches are wanted -- a consumo carries no "todos los meses" of
+      // its own -- and the form needs them before it may write them back.
+      // listPendientes cannot supply these: a cuenta paid with the card
+      // is settled, and that list holds only what is still owed.
+      const billIds = [
+        ...new Set(
+          cuotas
+            .flat()
+            .map(({ purchase }) => purchase.pendienteId)
+            .filter(
+              (billId): billId is string => billId != null && billId !== '',
+            ),
+        ),
+      ]
+      const bills = new Map(
+        (
+          await Promise.all(
+            billIds.map(async (pendienteId) =>
+              getPendiente({ db: session.db, householdId: id, pendienteId }),
+            ),
+          )
+        ).flatMap((bill) => (bill === null ? [] : [[bill.id, bill] as const])),
+      )
+      return { pendientes, cards, resumenes, cuotas, categories, bills }
     },
   })
   const dolar = useQuery({
@@ -111,7 +136,7 @@ export function Tarjetas({
     )
   }
 
-  const { pendientes, cards, resumenes, cuotas, categories } = data.data
+  const { pendientes, cards, resumenes, cuotas, categories, bills } = data.data
   // A line of a Resumen opens where it is, in the same form Gastos and
   // Servicios open their own records with.
   //
@@ -134,6 +159,14 @@ export function Tarjetas({
   // already showed them as.
   const billOf = (purchase: CardPurchase): string | null =>
     purchase.pendienteId ?? null
+
+  // And the cuenta itself, for the two switches the form cannot read off
+  // a consumo: "todos los meses" and "débito automático" live on the
+  // cuenta. Guessed instead of read, saving the form turned them off.
+  const billBehind = (purchase: CardPurchase): Pendiente | null => {
+    const id = billOf(purchase)
+    return id === null ? null : (bills.get(id) ?? null)
+  }
   // This screen says one thing: what the cards are going to ask for next
   // month, estimated. It briefly also showed what the month had already
   // handed them, and that is a figure about a month that has happened --
@@ -264,6 +297,7 @@ export function Tarjetas({
           expense={null}
           purchase={editing}
           billId={billOf(editing)}
+          bill={billBehind(editing)}
           categories={categories}
           methods={cards}
           today={new Date()}
