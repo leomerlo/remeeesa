@@ -8,7 +8,6 @@ import {
 } from 'lucide-react'
 import { useState } from 'react'
 import type { ReactElement } from 'react'
-import { useNavigate } from 'react-router-dom'
 import {
   closingMonthKey,
   cardsDueNextMonth,
@@ -38,6 +37,7 @@ import {
   cierreAsked,
   markCierreAsked,
 } from '../cierreReminder'
+import { GastoSheet } from '../sheets/GastoSheet'
 import { MetodoSheet } from '../sheets/MetodoSheet'
 import { ReubicarSheet, useMisplacedCuotas } from '../sheets/ReubicarSheet'
 
@@ -58,8 +58,9 @@ export function Tarjetas({
   readonly session: BetaSession
 }): ReactElement {
   const householdId = session.householdId ?? null
-  const { monthStart, goTo } = useMonth()
-  const navigate = useNavigate()
+  // The line of a Resumen whose form is open, if any.
+  const [editing, setEditing] = useState<CardPurchase | null>(null)
+  const { monthStart } = useMonth()
   const next = nextMonthOf(monthStart)
 
   const data = useQuery({
@@ -67,9 +68,11 @@ export function Tarjetas({
     enabled: householdId !== null,
     queryFn: async () => {
       const id = householdId as string
-      const [pendientes, cards] = await Promise.all([
+      const [pendientes, cards, categories] = await Promise.all([
         session.db.listPendientes({ householdId: id }),
         session.db.listCards({ householdId: id }),
+        // For the form a line opens into.
+        session.db.listCategories(id),
       ])
       // The statements the cards will send for the month after the one on
       // screen, read off the Resúmenes the app already keeps rather than
@@ -81,34 +84,7 @@ export function Tarjetas({
           listResumenCuotas({ db: session.db, householdId: id, resumen }),
         ),
       )
-      // The cuentas behind the lines that came from one. A paid Pendiente
-      // is not in listPendientes -- that only ever returns what is still
-      // owed -- so the bill a consumo came from has to be asked for by
-      // id. It is wanted for one thing: a servicio is filed under the
-      // month it fell due, which is not always the month the bank
-      // charged it, and opening its line has to land on the right one.
-      const billIds = [
-        ...new Set(
-          cuotas
-            .flat()
-            .map(({ purchase }) => purchase.pendienteId)
-            .filter((id): id is string => id != null && id !== ''),
-        ),
-      ]
-      const bills = new Map(
-        (
-          await Promise.all(
-            billIds.map(async (pendienteId) => {
-              const bill = await session.db.getPendiente({
-                householdId: id,
-                pendienteId,
-              })
-              return bill === null ? null : ([pendienteId, bill] as const)
-            }),
-          )
-        ).filter((pair): pair is readonly [string, Pendiente] => pair !== null),
-      )
-      return { pendientes, cards, resumenes, cuotas, bills }
+      return { pendientes, cards, resumenes, cuotas, categories }
     },
   })
   const dolar = useQuery({
@@ -135,30 +111,29 @@ export function Tarjetas({
     )
   }
 
-  const { pendientes, cards, resumenes, cuotas, bills } = data.data
-  // Where a line of a Resumen is actually kept, and going there.
+  const { pendientes, cards, resumenes, cuotas, categories } = data.data
+  // A line of a Resumen opens where it is, in the same form Gastos and
+  // Servicios open their own records with.
   //
-  // A consumo arrives at a card from one of two places, and the one it
-  // came from is written on it: a `pendienteId` means somebody paid a
-  // cuenta with the card, so it belongs to Servicios; without one it is
-  // plain shopping, which belongs to Gastos. Both keep it on their "Con
-  // tarjeta" side, and both show one month at a time -- so the month has
-  // to come along, or you land on the right screen looking at the wrong
-  // thirty days. A servicio is filed under the month it fell due, which
-  // is not always the month it was charged (hers fell due in December
-  // and was charged in November); shopping is filed under the day it was
-  // bought.
-  const openLine = (purchase: CardPurchase): void => {
-    // Which screen is the consumo's own answer, not the lookup's: a bill
-    // that could not be read is still a servicio, and sending it to
-    // Gastos would be sending it where it is deliberately not listed.
-    const fromBill = purchase.pendienteId != null && purchase.pendienteId !== ''
-    const bill = fromBill
-      ? bills.get(purchase.pendienteId as string)
-      : undefined
-    goTo(bill?.dueDate ?? purchase.purchaseDate)
-    void navigate(fromBill ? '/servicios?ver=tarjetas' : '/gastos?ver=tarjeta')
-  }
+  // Sending the household to the other screen instead was the first
+  // thing tried, and it was no use: "le haces clic a la fila y va a la
+  // pantalla de gastos o servicios con tarjeta, pero no me sirve de
+  // nada eso, porque no lo filtra y además para qué me quiero ir de
+  // ahí". Reading a Resumen is checking it, and checking it is a dozen
+  // lines in a row -- leaving the screen for each one is the cost, not
+  // the help.
+  //
+  // One form covers both kinds, because a consumo is a gasto that has
+  // not happened to the month yet, and GastoSheet is written that way
+  // already. What it needs told is whether the consumo came from a
+  // cuenta: the link lives on the bill and the consumo carries a copy
+  // that older ones are missing, so both are looked at, exactly as
+  // Gastos does it.
+  // Every consumo written since the copy existed carries it; the few
+  // older ones open as a loose consumo, which is what this screen
+  // already showed them as.
+  const billOf = (purchase: CardPurchase): string | null =>
+    purchase.pendienteId ?? null
   // This screen says one thing: what the cards are going to ask for next
   // month, estimated. It briefly also showed what the month had already
   // handed them, and that is a figure about a month that has happened --
@@ -268,13 +243,31 @@ export function Tarjetas({
                     resumen={resumen}
                     lines={lines}
                     showCurrency={card.currency === 'BOTH'}
-                    onOpen={openLine}
+                    onOpen={setEditing}
                   />
                 ))
               )}
             </div>
           )
         })
+      )}
+      {/* The same form Gastos opens a consumo with, over the line that
+          was tapped. Editing it here is the point: a Resumen is read to
+          be checked, and what a check ends in is a fix. */}
+      {editing === null ? null : (
+        <GastoSheet
+          open
+          onClose={() => {
+            setEditing(null)
+          }}
+          session={session}
+          expense={null}
+          purchase={editing}
+          billId={billOf(editing)}
+          categories={categories}
+          methods={cards}
+          today={new Date()}
+        />
       )}
     </>
   )
