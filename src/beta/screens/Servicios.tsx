@@ -420,7 +420,11 @@ export function Servicios({
         {hero}
         {finder}
         {segment}
-        <OrderPicker order={order} onChange={setOrder} dateLabel="Vencimiento" />
+        <OrderPicker
+          order={order}
+          onChange={setOrder}
+          dateLabel="Vencimiento"
+        />
         {onCard.length === 0 && asked ? (
           <NoMatch query={query} onClear={() => setQuery('')} />
         ) : onCard.length === 0 ? (
@@ -449,6 +453,22 @@ export function Servicios({
                   paidBy={paidByOf(bill)}
                   paidWith={paidWithOf(bill)}
                   onEdit={() => setEditing(bill)}
+                  /* The same way out the other list has. A bill that is
+                     paid with a credit card lives only here -- the list
+                     of what is still owed leaves it out, because the
+                     money does not come out of this month -- and this
+                     list had no button, so the only way to settle one
+                     was the switch inside the form, which marks it paid
+                     today and asks nothing. A card bill is exactly the
+                     one whose date cannot be today: it is the day the
+                     bank charged it that decides which Resumen it lands
+                     in. Hers was charged on the 18th of November and
+                     marked on the 2nd of December, which put it a whole
+                     statement late, and nothing in the app would have
+                     let her say otherwise. */
+                  onPay={() => {
+                    setPaying(bill)
+                  }}
                 />
               ))}
             </div>
