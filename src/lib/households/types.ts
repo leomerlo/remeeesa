@@ -215,6 +215,9 @@ export type HouseholdsDb = {
     // in dollars but never counted against the peso budget, the same way a
     // dollar gasto is -- see lib/money/currency.
     readonly currency?: Currency
+    // The figure came from last month and nobody has checked it. Only
+    // "Pasar recurrentes" sets this -- see Pendiente.amountCarried.
+    readonly amountCarried?: boolean
   }): Promise<Pendiente>
   getPendiente(input: {
     readonly householdId: string
@@ -243,6 +246,9 @@ export type HouseholdsDb = {
     readonly autoDebit: boolean
     readonly paymentMethodId: string | null
     readonly currency: Currency
+    // Whether the figure is still last month's guess. See
+    // Pendiente.amountCarried.
+    readonly amountCarried?: boolean
   }): Promise<Pendiente>
   // Recurrence on its own, and the only write a *paid* Pendiente accepts
   // besides being unpaid again: what these two decide -- whether this bill

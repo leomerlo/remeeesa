@@ -290,7 +290,7 @@ service cloud.firestore {
     // from creating a Pendiente that is already marked paid. Editing, deleting,
     // and marking a pendiente paid are handled by later tickets in this feature.
     function isValidPendiente(data) {
-      return data.keys().hasOnly(['household_id', 'category_id', 'name', 'due_date', 'expected_amount', 'estimated_amount', 'recurring', 'auto_debit', 'payment_method_id', 'status', 'paid_expense_id', 'paid_at', 'created_at', 'card_id', 'currency', 'purchase_ids'])
+      return data.keys().hasOnly(['household_id', 'category_id', 'name', 'due_date', 'expected_amount', 'estimated_amount', 'recurring', 'auto_debit', 'payment_method_id', 'status', 'paid_expense_id', 'paid_at', 'created_at', 'card_id', 'currency', 'purchase_ids', 'amount_carried'])
         && data.household_id is string
         && data.household_id.size() > 0
         && data.category_id is string
@@ -445,7 +445,7 @@ service cloud.firestore {
       return resource.data.status == 'pending'
         && !('card_id' in resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
-          .hasOnly(['name', 'category_id', 'due_date', 'expected_amount', 'recurring', 'auto_debit', 'payment_method_id', 'currency'])
+          .hasOnly(['name', 'category_id', 'due_date', 'expected_amount', 'recurring', 'auto_debit', 'payment_method_id', 'currency', 'amount_carried'])
         && !request.resource.data.diff(resource.data).affectedKeys()
           .hasAny(['household_id', 'status', 'paid_expense_id', 'paid_purchase_id', 'paid_at', 'created_at'])
         && request.resource.data.household_id == resource.data.household_id

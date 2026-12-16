@@ -83,6 +83,7 @@ export function parsePendienteDocument(input: {
     payment_method_id,
     paid_so_far,
     partial_expense_ids,
+    amount_carried,
   } = input.data
   if (typeof name !== 'string') {
     throw new Error('Pendiente name must be a string')
@@ -123,6 +124,15 @@ export function parsePendienteDocument(input: {
     // those was.
     autoDebit:
       auto_debit === undefined ? false : parseBoolean(auto_debit, 'auto_debit'),
+    // Absent on every bill somebody typed a figure into and on every one
+    // written before "Pasar recurrentes" started saying so, which is the
+    // same thing: nobody is being asked to check it. Only ever written
+    // true -- see Pendiente.amountCarried.
+    ...(amount_carried === undefined
+      ? {}
+      : {
+          amountCarried: parseBoolean(amount_carried, 'amount_carried'),
+        }),
     status: parsePendienteStatus(status),
     // What the bill is normally paid with. Absent on everything written
     // before the field existed, and on every bill nobody has said it
@@ -222,6 +232,10 @@ export function pendienteToDocument(input: {
   readonly paidAt: Date | null
   readonly createdAt: Date
   readonly currency: Currency
+  // See Pendiente.amountCarried. Written only when true: a bill somebody
+  // typed a figure into carries no such key, which is what every bill
+  // written before this existed looks like.
+  readonly amountCarried?: boolean
 }): {
   readonly household_id: string
   readonly category_id: string
@@ -236,6 +250,7 @@ export function pendienteToDocument(input: {
   readonly paid_at: Date | null
   readonly created_at: Date
   readonly currency: Currency
+  readonly amount_carried?: boolean
 } {
   return {
     household_id: input.householdId,
@@ -251,6 +266,7 @@ export function pendienteToDocument(input: {
     paid_expense_id: input.paidExpenseId,
     paid_at: input.paidAt,
     created_at: input.createdAt,
+    ...(input.amountCarried === true ? { amount_carried: true } : {}),
   }
 }
 

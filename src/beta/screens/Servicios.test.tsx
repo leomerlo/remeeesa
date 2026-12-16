@@ -565,3 +565,52 @@ describe('a cuenta a card already paid', () => {
     expect(within(row).queryByText('$ 42.000')).not.toBeInTheDocument()
   })
 })
+
+// The mark on a figure that came from last month.
+//
+// "Pasar recurrentes" copies what the bill said last month, and that is a
+// guess: "los precios cambian mes a mes, yo paso todo con el 'pasar
+// recurrentes' pero el valor lo tengo que ir tocando a mano... habría que
+// ver la forma de ponerle algún flag como 'revisá si el valor es
+// correcto'". The figure is shown -- the money has to be budgeted before
+// the bill arrives -- and the row says nobody has checked it.
+describe('una cuenta con el monto del mes pasado', () => {
+  async function houseWithACarriedLuz(
+    amountCarried: boolean,
+  ): Promise<BetaSession> {
+    const session = await house()
+    const householdId = session.householdId ?? ''
+    const servicios = await session.db.findOrCreateCategory({
+      householdId,
+      name: 'Servicios',
+    })
+    await session.db.createPendiente({
+      householdId,
+      categoryId: servicios.id,
+      name: 'Edenor',
+      dueDate: DUE(18),
+      expectedAmount: 42_000,
+      recurring: true,
+      autoDebit: false,
+      currency: 'ARS',
+      amountCarried,
+    })
+    return session
+  }
+
+  it('says so on the row, without hiding the figure', async () => {
+    render(await houseWithACarriedLuz(true))
+
+    const row = await screen.findByRole('button', { name: 'Editar Edenor' })
+    expect(within(row).getByText('Revisá el monto')).toBeInTheDocument()
+    // The guess is still the figure to budget against.
+    expect(within(row).getByText('$ 42.000')).toBeInTheDocument()
+  })
+
+  it('says nothing on a figure somebody typed', async () => {
+    render(await houseWithACarriedLuz(false))
+
+    const row = await screen.findByRole('button', { name: 'Editar Edenor' })
+    expect(within(row).queryByText('Revisá el monto')).toBeNull()
+  })
+})

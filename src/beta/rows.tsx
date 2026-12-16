@@ -365,6 +365,20 @@ export function BillRow({
                 {formatAmount(bill.expectedAmount, currency)}
               </span>
             ) : null}
+            {/* The figure is last month's and nobody has looked at it.
+                Quiet on purpose: the two loud badges on this screen mean
+                "pay this", and this one is a note about a number, not a
+                thing to do today. It goes once somebody saves a figure.
+
+                Only while the bill is open -- once it is paid, the
+                figure is the payment's and there is nothing left to
+                check. */}
+            {state !== 'paid' && bill.amountCarried === true ? (
+              <span className="tag soft">
+                <Info />
+                Revisá el monto
+              </span>
+            ) : null}
             {currency !== DEFAULT_CURRENCY ? (
               <span className="tag usd">En dólares</span>
             ) : null}

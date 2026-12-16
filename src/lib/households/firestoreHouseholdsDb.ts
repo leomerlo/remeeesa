@@ -1128,6 +1128,7 @@ export function createFirestoreHouseholdsDb(
               paidAt: null,
               createdAt,
               currency: input.currency ?? DEFAULT_CURRENCY,
+              amountCarried: input.amountCarried,
             }),
             due_date: toFirestorePendienteDate(input.dueDate),
             created_at: now,
@@ -1147,6 +1148,7 @@ export function createFirestoreHouseholdsDb(
             paidAt: null,
             createdAt,
             currency: input.currency ?? DEFAULT_CURRENCY,
+            ...(input.amountCarried === true ? { amountCarried: true } : {}),
           }
         },
         { householdId: input.householdId, categoryId: input.categoryId },
@@ -1242,6 +1244,10 @@ export function createFirestoreHouseholdsDb(
             auto_debit: input.autoDebit,
             payment_method_id: input.paymentMethodId,
             currency: input.currency,
+            // Saving a figure is checking it, so the mark comes off. The
+            // key is written either way here -- a diff that sets it to
+            // false is what takes it off a bill that has it.
+            amount_carried: input.amountCarried ?? false,
           })
           return {
             ...current,
@@ -1253,6 +1259,7 @@ export function createFirestoreHouseholdsDb(
             autoDebit: input.autoDebit,
             paymentMethodId: input.paymentMethodId,
             currency: input.currency,
+            amountCarried: input.amountCarried ?? false,
           }
         },
         {
